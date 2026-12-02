@@ -32,11 +32,7 @@ import { isStandalone } from './ui/install';
 import { InstallDialog } from './ui/InstallDialog';
 import { InstallNotice } from './ui/InstallNotice';
 import { useAutomaticUpdates } from './ui/useAutomaticUpdates';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt(): Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
+import { consumeInstallPrompt, installCompleted, pendingInstallPrompt, type NativeInstallPrompt } from './ui/nativeInstall';
 
 type DialogState =
   | { kind: 'prompt'; title: string; label: string; initial: string; hint?: string; onSubmit: (v: string) => void }
@@ -76,8 +72,8 @@ export default function App() {
   const [saving,setSaving]=useState(false);
   const [opening,setOpening]=useState(false);
   const [pickingFile,setPickingFile]=useState(false);
-  const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [installed, setInstalled] = useState(isStandalone);
+  const [installEvt, setInstallEvt] = useState<NativeInstallPrompt | null>(pendingInstallPrompt);
+  const [installed, setInstalled] = useState(() => isStandalone() || installCompleted());
   const [dragOver, setDragOver] = useState(false);
   const [theme, setTheme] = useState<ThemeName>(loadTheme);
   const gridRef = useRef<GridHandle>(null);
@@ -200,7 +196,7 @@ export default function App() {
   useEffect(() => {
     const onPrompt = (e: Event) => {
       e.preventDefault();
-      setInstallEvt(e as BeforeInstallPromptEvent);
+      setInstallEvt(e as NativeInstallPrompt);
     };
     const onInstalled = () => {
       setInstallEvt(null);
@@ -209,6 +205,9 @@ export default function App() {
     };
     window.addEventListener('beforeinstallprompt', onPrompt);
     window.addEventListener('appinstalled', onInstalled);
+    // Cubre también un evento que llegue entre el primer render y este efecto.
+    setInstallEvt(pendingInstallPrompt());
+    if(installCompleted()) setInstalled(true);
     const modes = [window.matchMedia('(display-mode: standalone)'), window.matchMedia('(display-mode: window-controls-overlay)')];
     const onModeChange = () => setInstalled(isStandalone());
     modes.forEach(mode => mode.addEventListener('change', onModeChange));
@@ -601,17 +600,21 @@ export default function App() {
         case 'about':
           setDialog({ kind: 'about' });
           break;
-        case 'install':
-          if (installEvt) {
-            const event = installEvt;
+        case 'install': {
+          const event=pendingInstallPrompt() ?? installEvt;
+          if (event) {
+            consumeInstallPrompt(event);
             setInstallEvt(null);
             setDialog(null);
-            void event.prompt().catch(() => {
+            const failed=() => {
               notify('No se pudo abrir el instalador del navegador. Podés seguir los pasos indicados.', 'error');
               setDialog({ kind: 'install' });
-            });
+            };
+            // Sin await previo: conservar la activación del toque/clic del usuario.
+            try { void event.prompt().catch(failed); } catch { failed(); }
           } else setDialog({ kind: 'install' });
           break;
+        }
         case 'bold':
         case 'italic':
         case 'underline':
@@ -910,7 +913,7 @@ export default function App() {
       <MenuBar menus={menus} title={doc.title} dirty={dirty} dark={theme === 'dark'} onToggleDark={toggleTheme}
         showInstall={!installed} onInstall={() => run('install')} />
       <Toolbar wb={wb} run={run} act={act} showInstall={!installed} />
-      {!installed && <InstallNotice onInstall={() => run('install')} />}
+      {!installed && <InstallNotice onInstall={() => run('install')} canPrompt={!!installEvt} />}
       <FormulaBar wb={wb} onDone={() => gridRef.current?.focus()} onError={(m) => notify(m, 'error')}
         onInvalid={(error) => setDialog({kind:'invalid', error})} />
       <Grid

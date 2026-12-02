@@ -68,7 +68,7 @@ test('aviso de instalación visible y descartable; cabecera conserva Instalar',a
   await page.goto('/');
   const notice=page.getByRole('complementary',{name:'Instalación de ZCalc'});
   await expect(notice).toBeVisible();
-  await notice.getByRole('button',{name:'Ver cómo instalar'}).click();
+  await notice.getByRole('button',{name:'Instalar app',exact:true}).click();
   await expect(page.getByRole('dialog',{name:'Instalar ZCalc',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Seguir en el navegador'}).click();
   await page.getByRole('button',{name:'Cerrar aviso de instalación'}).click();

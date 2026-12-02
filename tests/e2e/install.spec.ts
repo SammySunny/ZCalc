@@ -41,6 +41,44 @@ test('usa el evento nativo si está disponible y oculta Instalar al confirmar la
   await expect(page.getByRole('button',{name:'Instalar ZCalc como aplicación',exact:true})).toHaveCount(0);
 });
 
+test('conserva el instalador recibido antes de cargar React y las fuentes',async ({page})=>{
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/*.woff2',async route=>{await gate;await route.continue();});
+  try {
+    await page.goto('/',{waitUntil:'domcontentloaded'});
+    await page.evaluate(()=>{
+      const event=new Event('beforeinstallprompt',{cancelable:true});
+      Object.assign(event,{prompt:async()=>{(window as any).__earlyPromptCalls=((window as any).__earlyPromptCalls ?? 0)+1;},userChoice:Promise.resolve({outcome:'dismissed'})});
+      window.dispatchEvent(event);
+    });
+    expect(await page.evaluate(()=>!!(window as any).__zcalc)).toBe(false);
+    release();
+    await expect(page.getByTestId('cell-editor')).toBeFocused();
+    await page.getByRole('button',{name:'Instalar ZCalc como aplicación',exact:true}).click();
+    expect(await page.evaluate(()=>(window as any).__earlyPromptCalls)).toBe(1);
+    await expect(page.getByRole('dialog',{name:'Instalar ZCalc',exact:true})).toHaveCount(0);
+    await page.getByRole('button',{name:'Instalar ZCalc como aplicación',exact:true}).click();
+    await expect(page.getByRole('dialog',{name:'Instalar ZCalc',exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>(window as any).__earlyPromptCalls)).toBe(1);
+  } finally {release();}
+});
+
+test('si Chrome ofrece la instalación con la guía abierta, permite instalar sin buscar en el menú',async ({page})=>{
+  await page.goto('/');
+  await expect(page.getByTestId('cell-editor')).toBeFocused();
+  await page.getByRole('button',{name:'Instalar ZCalc como aplicación',exact:true}).click();
+  await page.evaluate(()=>{
+    const event=new Event('beforeinstallprompt',{cancelable:true});
+    Object.assign(event,{prompt:async()=>{(window as any).__latePrompt=true;},userChoice:Promise.resolve({outcome:'dismissed'})});
+    window.dispatchEvent(event);
+  });
+  const dialog=page.getByRole('dialog',{name:'Instalar ZCalc',exact:true});
+  await expect(dialog).toContainText('lista para instalar');
+  await dialog.getByRole('button',{name:'Instalar ahora',exact:true}).click();
+  expect(await page.evaluate(()=>(window as any).__latePrompt)).toBe(true);
+});
+
 test('guía de instalación adaptada a Firefox Android',async ({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.addInitScript(()=>{

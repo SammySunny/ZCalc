@@ -3,16 +3,26 @@ import {Modal} from './Menu';
 import {installEnvironment,installGuide} from './install';
 
 export function InstallDialog({onClose,onInstall,canPrompt}:{onClose:()=>void;onInstall:()=>void;canPrompt:boolean}) {
-  const guide=installGuide(installEnvironment(navigator.userAgent,navigator.maxTouchPoints));
+  const environment=installEnvironment(navigator.userAgent,navigator.maxTouchPoints);
+  const guide=installGuide(environment);
   const [message,setMessage]=useState('');
   const url=new URL(import.meta.env.BASE_URL,window.location.origin).href;
   return <Modal title="Instalar ZCalc" onClose={onClose} wide footer={<>
     <button onClick={onClose}>Seguir en el navegador</button>
     {canPrompt && <button className="primary" onClick={onInstall}>Instalar ahora</button>}
   </>}>
-    <h3>{guide.heading}</h3>
-    <ol className="install-steps">{guide.steps.map(step=><li key={step}>{step}</li>)}</ol>
-    <p className="hint">{guide.note}</p>
+    {canPrompt ? <>
+      <h3>ZCalc está lista para instalar</h3>
+      <p>Tocá <b>Instalar ahora</b> para abrir la confirmación del navegador. No necesitás buscar la opción en el menú.</p>
+    </> : <>
+      <h3>{guide.heading}</h3>
+      {environment.browser==='chromium' && environment.platform!=='ios' && <p className="hint" role="status" aria-label="Estado de instalación">
+        El navegador todavía no ofreció el instalador directo. Cuando esté disponible aparecerá aquí el botón
+        «Instalar ahora». Si ya instalaste ZCalc, abrila desde su ícono. En modo incógnito no se puede instalar.
+      </p>}
+      <ol className="install-steps">{guide.steps.map(step=><li key={step}>{step}</li>)}</ol>
+      <p className="hint">{guide.note}</p>
+    </>}
     <label className="field">Enlace de ZCalc
       <input readOnly value={url} onFocus={e=>e.currentTarget.select()} />
     </label>

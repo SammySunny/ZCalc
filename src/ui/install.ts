@@ -36,7 +36,7 @@ export function installGuide({browser,platform}:InstallEnvironment):InstallGuide
   };
   if(platform==='android') return {
     heading:browser==='firefox'?'Instalar desde Firefox en Android':'Instalar en Android',
-    steps:['Abrí el menú ⋮ del navegador.','Elegí «Instalar» o «Añadir a pantalla de inicio», según la versión.','Confirmá: ZCalc quedará accesible desde la pantalla de inicio.'],
+    steps:['Abrí el menú ⋮ del navegador.','En Chrome, tocá «Instalar y crear acceso directo» y luego «Instalar». En otras versiones puede llamarse «Instalar app» o «Añadir a pantalla de inicio».','Confirmá: ZCalc quedará accesible desde la pantalla de inicio.'],
     note:'El texto de la opción y si se crea una app o un acceso directo dependen del navegador y de Android.',
     links:browser==='firefox'?[{label:'Ayuda de Mozilla para Android',href:'https://support.mozilla.org/en-US/kb/use-web-apps-firefox-android'}]:undefined,
   };

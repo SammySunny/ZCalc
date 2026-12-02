@@ -30,6 +30,9 @@ Abrí **https://sammysunny.github.io/ZCalc/** en **Firefox**, **Chrome** o **Edg
 **Instalar como aplicación:** botón **Instalar** de la barra de herramientas o menú
 *Archivo → Instalar ZCalc como aplicación*. Si el navegador permite mostrar su instalador desde la página,
 se abre directamente; de lo contrario, aparece una guía adaptada al dispositivo.
+El aviso nativo de Chrome se captura desde el inicio de la página, incluso mientras cargan las fuentes,
+y se conserva para el siguiente toque en **Instalar**. Si aparece mientras la guía está abierta, esta muestra
+**Instalar ahora**. Cada aviso solo puede utilizarse una vez; si se cancela, Chrome decide cuándo ofrecer otro.
 
 - abre en su propia ventana y funciona **sin conexión**;
 - en Chrome/Edge se puede usar *Abrir con → ZCalc* sobre archivos .xlsx, .ods y .csv;
@@ -38,6 +41,8 @@ se abre directamente; de lo contrario, aparece una guía adaptada al dispositivo
 - **Chrome / Edge / Chromium:** instalación desde su icono o menú de aplicaciones.
 - **Firefox en Windows:** botón de aplicaciones web en la barra de direcciones (Firefox 143+, o 150+
   para la versión de Microsoft Store). No utiliza `beforeinstallprompt`; la página solo puede indicar los pasos.
+- **Chrome en Android:** el botón abre la confirmación nativa cuando Chrome la ofrece. Como alternativa,
+  menú ⋮ → **Instalar y crear acceso directo** → Instalar (o «Añadir a pantalla de inicio», según la versión).
 - **Firefox en Android:** menú ⋮ → Instalar / Añadir a pantalla de inicio (según la versión).
 - **Firefox en Linux/macOS:** si la versión no ofrece instalación nativa, se puede seguir en una pestaña,
   instalar desde otro navegador o usar opcionalmente [PWAsForFirefox](https://addons.mozilla.org/firefox/addon/pwas-for-firefox/).
