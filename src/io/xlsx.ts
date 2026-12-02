@@ -1,9 +1,13 @@
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
+import { readFilterCriteria, worksheetPaths, writeFilterCriteria } from './filterXml';
+import { readValidations, stripValidations, writeValidations } from './validationXml';
 import { DetailedCellError, type RawCellContent } from 'hyperformula';
-import { parseRange, rangeName } from '../engine/address';
+import { cellName, parseRange, rangeName } from '../engine/address';
+import { formatNumber, isDateFormat } from '../engine/format';
 import { formulaFromXlsx, formulaToXlsx } from '../engine/formula';
 import { newRuleId } from '../engine/ids';
-import { styleAt } from '../engine/sheetMeta';
+import { hiddenRowsOf, styleAt } from '../engine/sheetMeta';
 import {
   DEFAULT_FONT,
   DEFAULT_FONT_SIZE,
@@ -211,17 +215,41 @@ function importCondFormats(ws: ExcelJS.Worksheet): CondRule[] {
   return out;
 }
 
+const a1 = (r: Range) => `${cellName(r.r1, r.c1)}:${cellName(r.r2, r.c2)}`;
+
+function parseAutoFilter(af: unknown): Range | null {
+  if (!af) return null;
+  if (typeof af === 'string') return parseRange(af);
+  const o = af as { from?: unknown; to?: unknown };
+  const toA1 = (p: unknown) => (typeof p === 'string' ? p : p && typeof p === 'object' ? cellName((p as { row: number }).row - 1, (p as { column: number }).column - 1) : '');
+  return o.from && o.to ? parseRange(`${toA1(o.from)}:${toA1(o.to)}`) : null;
+}
+
 export async function importXlsx(buffer: ArrayBuffer): Promise<WorkbookData> {
   const xl = new ExcelJS.Workbook();
-  await xl.xlsx.load(buffer);
+  const archive = await JSZip.loadAsync(buffer);
+  const paths = await worksheetPaths(archive);
+  const sheetXml = new Map<string,string>();
+  let stripped = false;
+  for (const [name,path] of paths) {
+    const xml = await archive.file(path)?.async('string');
+    if (xml) {
+      sheetXml.set(name,xml);
+      const clean = stripValidations(xml);
+      if (clean !== xml) { archive.file(path,clean); stripped = true; }
+    }
+  }
+  await xl.xlsx.load(stripped ? await archive.generateAsync({type:'arraybuffer'}) : buffer);
   const sheets: SheetData[] = [];
   xl.eachSheet((ws) => {
     const cells: RawCellContent[][] = [];
     const styles: Array<[number, number, CellStyle]> = [];
     const rowHeights: Array<[number, number]> = [];
     const rowStyles: Array<[number, CellStyle]> = [];
+    const hiddenRows: number[] = [];
     ws.eachRow({ includeEmpty: true }, (row, rowNumber) => {
       const r = rowNumber - 1;
+      if (row.hidden) hiddenRows.push(r);
       if (row.height && Math.abs(row.height - 15) > 0.01) rowHeights.push([r, Math.round((row.height * 4) / 3)]);
       const rowStyle = (row as unknown as RowWithStyle).style;
       const rs = fromExcelStyle(rowStyle);
@@ -241,7 +269,9 @@ export async function importXlsx(buffer: ArrayBuffer): Promise<WorkbookData> {
     });
     const colWidths: Array<[number, number]> = [];
     const colStyles: Array<[number, CellStyle]> = [];
+    const hiddenCols: number[] = [];
     (ws.columns ?? []).forEach((col, i) => {
+      if (col.hidden) hiddenCols.push(i);
       if (col.width && col.isCustomWidth) colWidths.push([i, colWidthToPx(col.width)]);
       const cs = fromExcelStyle(col.style as Partial<ExcelJS.Style>);
       if (cs) colStyles.push([i, cs]);
@@ -263,6 +293,25 @@ export async function importXlsx(buffer: ArrayBuffer): Promise<WorkbookData> {
       freeze,
       condFormats: importCondFormats(ws),
       showGrid: view?.showGridLines !== false,
+      ...(() => {
+        // Las filas ocultas dentro del autofiltro se consideran ocultas por el filtro.
+        const fr = parseAutoFilter(ws.autoFilter);
+        const inFilter = (r: number) => !!fr && r > fr.r1 && r <= fr.r2;
+        return {
+          hiddenRows: hiddenRows.filter((r) => !inFilter(r)),
+          hiddenCols,
+          filter: fr ? { range: fr, criteria: readFilterCriteria(sheetXml.get(ws.name) ?? '', fr.c1, (c,raw) => {
+            for (let row=fr.r1+1; row<=fr.r2; row++) {
+              const cell=ws.getCell(row+1,c+1);
+              const v=cell.type===ExcelJS.ValueType.Formula ? cell.result : cell.value;
+              if (typeof v==='number' && String(v)===raw) return formatNumber(v,cell.numFmt);
+              if (v instanceof Date && String(dateToSerial(v))===raw) return formatNumber(dateToSerial(v),cell.numFmt);
+            }
+            return raw;
+          }), hidden: hiddenRows.filter(inFilter) } : null,
+        };
+      })(),
+      validations: readValidations(sheetXml.get(ws.name) ?? ''),
     });
   });
   const names: WorkbookData['names'] = [];
@@ -329,6 +378,14 @@ export async function exportXlsx(wb: Workbook): Promise<ArrayBuffer> {
     }
 
     for (const m of meta.merges) ws.mergeCells(m.r1 + 1, m.c1 + 1, m.r2 + 1, m.c2 + 1);
+    for (const r of hiddenRowsOf(meta)) {
+      const row = ws.getRow(r + 1);
+      row.hidden = true;
+      // ExcelJS omite filas vacías sin altura, aunque tengan hidden=true.
+      row.height ??= 16.5;
+    }
+    for (const c of meta.hiddenCols) ws.getColumn(c + 1).hidden = true;
+    if (meta.filter) ws.autoFilter = a1(meta.filter.range);
 
     let priority = 1;
     for (const rule of meta.condFormats) {
@@ -388,5 +445,35 @@ export async function exportXlsx(wb: Workbook): Promise<ArrayBuffer> {
   }
 
   const buf = await xl.xlsx.writeBuffer();
-  return buf as ArrayBuffer;
+  if (!wb.sheets.some(s => s.validations.length || (s.filter && Object.keys(s.filter.criteria).length))) return buf as ArrayBuffer;
+  const archive = await JSZip.loadAsync(buf);
+  const paths = await worksheetPaths(archive);
+  for (const [index,meta] of wb.sheets.entries()) {
+    const path=paths.get(meta.name);
+    const xml=path && await archive.file(path)?.async('string');
+    if (!path || !xml) continue;
+    const withValidations=writeValidations(xml,meta.validations);
+    if (!meta.filter) { archive.file(path,withValidations); continue; }
+    const rawValues=new Map<number,Map<string,string>>();
+    for (const c of Object.keys(meta.filter.criteria).map(Number)) {
+      const map=new Map<string,string>();
+      for(let row=meta.filter.range.r1+1;row<=meta.filter.range.r2;row++) {
+        const v=wb.getValue(row,c,index);
+        const display=wb.getDisplay(row,c,index).text;
+        if(!map.has(display)) map.set(display,String(v ?? ''));
+      }
+      rawValues.set(c,map);
+    }
+    archive.file(path,writeFilterCriteria(withValidations,meta.filter,(c,display)=>{
+      const known=rawValues.get(c)?.get(display);
+      if (known !== undefined) return known;
+      const first=meta.filter!.range.r1+1;
+      if (isDateFormat(wb.styleAt(first,c,index).numFmt) && display.includes('/')) {
+        const v=wb.hf.calculateFormula(`=DATEVALUE("${display.replace(/"/g,'')}")`,meta.hfId);
+        if(typeof v==='number') return String(v);
+      }
+      return display;
+    }));
+  }
+  return archive.generateAsync({type:'arraybuffer',compression:'DEFLATE'});
 }

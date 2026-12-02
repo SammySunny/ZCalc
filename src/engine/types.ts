@@ -71,6 +71,63 @@ export type CondRule =
   | { id: string; range: Range; type: 'containsText'; text: string; style: CondStyle }
   | { id: string; range: Range; type: 'colorScale'; minColor: string; maxColor: string };
 
+export type FilterOp =
+  | 'equal'
+  | 'notEqual'
+  | 'greaterThan'
+  | 'greaterThanOrEqual'
+  | 'lessThan'
+  | 'lessThanOrEqual'
+  | 'between'
+  | 'contains'
+  | 'notContains'
+  | 'beginsWith'
+  | 'endsWith';
+
+export interface FilterCriterion {
+  /** Textos visibles permitidos ('' representa las celdas vacías). Sin definir: todos. */
+  values?: string[];
+  condition?: { op: FilterOp; value1: string; value2?: string };
+}
+
+export interface AutoFilter {
+  /** Incluye la fila de encabezados (r1). */
+  range: Range;
+  /** Criterios por columna absoluta. */
+  criteria: Readonly<Record<number, FilterCriterion>>;
+  /** Filas ocultas por el filtro. */
+  hidden: ReadonlySet<number>;
+}
+
+export type ValidationType = 'list' | 'whole' | 'decimal' | 'date' | 'textLength';
+export type ValidationOperator =
+  | 'between'
+  | 'notBetween'
+  | 'equal'
+  | 'notEqual'
+  | 'greaterThan'
+  | 'lessThan'
+  | 'greaterThanOrEqual'
+  | 'lessThanOrEqual';
+
+export interface ValidationRule {
+  id: string;
+  range: Range;
+  type: ValidationType;
+  operator?: ValidationOperator;
+  value1?: string;
+  value2?: string;
+  /** Para listas: "Sí,No" o una referencia como =$A$1:$A$5. */
+  list?: string;
+  allowBlank: boolean;
+  showDropdown: boolean;
+  inputTitle?: string;
+  inputMessage?: string;
+  errorStyle: 'stop' | 'warning' | 'information';
+  errorTitle?: string;
+  errorMessage?: string;
+}
+
 export interface Freeze {
   rows: number;
   cols: number;
@@ -92,6 +149,11 @@ export interface SheetMeta {
   freeze: Freeze;
   condFormats: readonly CondRule[];
   showGrid: boolean;
+  /** Filas y columnas ocultas manualmente. */
+  hiddenRows: ReadonlySet<number>;
+  hiddenCols: ReadonlySet<number>;
+  filter: AutoFilter | null;
+  validations: readonly ValidationRule[];
 }
 
 export interface Selection {

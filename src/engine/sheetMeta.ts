@@ -7,9 +7,12 @@ import {
   keyRow,
   type CellBorders,
   type CellStyle,
+  type AutoFilter,
   type CondRule,
+  type FilterCriterion,
   type Range,
   type SheetMeta,
+  type ValidationRule,
 } from './types';
 
 export type Axis = 'row' | 'col';
@@ -27,7 +30,50 @@ export function emptyMeta(hfId: number, name: string): SheetMeta {
     freeze: { rows: 0, cols: 0 },
     condFormats: [],
     showGrid: true,
+    hiddenRows: new Set(),
+    hiddenCols: new Set(),
+    filter: null,
+    validations: [],
   };
+}
+
+// ---------- Filas y columnas ocultas ----------
+
+const hiddenRowsCache = new WeakMap<SheetMeta, ReadonlySet<number>>();
+
+/** Filas ocultas a mano o por el filtro. */
+export function hiddenRowsOf(meta: SheetMeta): ReadonlySet<number> {
+  if (!meta.filter || meta.filter.hidden.size === 0) return meta.hiddenRows;
+  if (meta.hiddenRows.size === 0) return meta.filter.hidden;
+  let s = hiddenRowsCache.get(meta);
+  if (!s) {
+    s = new Set([...meta.hiddenRows, ...meta.filter.hidden]);
+    hiddenRowsCache.set(meta, s);
+  }
+  return s;
+}
+
+export const isRowHidden = (meta: SheetMeta, r: number): boolean =>
+  meta.hiddenRows.has(r) || (!!meta.filter && meta.filter.hidden.has(r));
+export const isColHidden = (meta: SheetMeta, c: number): boolean => meta.hiddenCols.has(c);
+
+const sizeCache = new WeakMap<ReadonlyMap<number, number>, WeakMap<ReadonlySet<number>, Map<number, number>>>();
+
+/** Tamaños con las filas/columnas ocultas en 0, cacheado por identidad de los mapas. */
+export function effectiveSizes(sizes: ReadonlyMap<number, number>, hidden: ReadonlySet<number>): ReadonlyMap<number, number> {
+  if (hidden.size === 0) return sizes;
+  let inner = sizeCache.get(sizes);
+  if (!inner) {
+    inner = new WeakMap();
+    sizeCache.set(sizes, inner);
+  }
+  let m = inner.get(hidden);
+  if (!m) {
+    m = new Map(sizes);
+    for (const h of hidden) m.set(h, 0);
+    inner.set(hidden, m);
+  }
+  return m;
 }
 
 const EMPTY_STYLE: CellStyle = Object.freeze({}) as CellStyle;
@@ -173,6 +219,25 @@ function shiftMap<V>(m: ReadonlyMap<number, V>, f: (i: number) => number | null,
   return out;
 }
 
+function shiftSet(s: ReadonlySet<number>, f: (i: number) => number | null, limit: number): ReadonlySet<number> {
+  if (s.size === 0) return s;
+  const out = new Set<number>();
+  for (const i of s) {
+    const n = f(i);
+    if (n !== null && n < limit) out.add(n);
+  }
+  return out;
+}
+
+function shiftCriteria(c: Readonly<Record<number, FilterCriterion>>, f: (i: number) => number | null): Record<number, FilterCriterion> {
+  const out: Record<number, FilterCriterion> = {};
+  for (const [k, v] of Object.entries(c)) {
+    const n = f(Number(k));
+    if (n !== null) out[n] = v;
+  }
+  return out;
+}
+
 function shiftStyleKeys(m: ReadonlyMap<number, CellStyle>, axis: Axis, f: (i: number) => number | null) {
   const out = new Map<number, CellStyle>();
   for (const [k, v] of m) {
@@ -214,8 +279,21 @@ export function insertInMeta(meta: SheetMeta, axis: Axis, at: number, n: number)
   const limit = axis === 'row' ? MAX_ROWS : MAX_COLS;
   const merges = meta.merges.map((m) => shiftRangeInsert(m, axis, at, n));
   const condFormats = meta.condFormats.map((c) => ({ ...c, range: shiftRangeInsert(c.range, axis, at, n) }) as CondRule);
+  const validations = meta.validations.map((v) => ({ ...v, range: shiftRangeInsert(v.range, axis, at, n) }));
+  let filter: AutoFilter | null = meta.filter;
+  if (filter) {
+    filter = {
+      range: shiftRangeInsert(filter.range, axis, at, n),
+      criteria: axis === 'col' ? shiftCriteria(filter.criteria, f) : filter.criteria,
+      hidden: axis === 'row' ? shiftSet(filter.hidden, f, limit) : filter.hidden,
+    };
+  }
   return {
     ...meta,
+    validations,
+    filter,
+    hiddenRows: axis === 'row' ? shiftSet(meta.hiddenRows, f, limit) : meta.hiddenRows,
+    hiddenCols: axis === 'col' ? shiftSet(meta.hiddenCols, f, limit) : meta.hiddenCols,
     styles: shiftStyleKeys(meta.styles, axis, f),
     rowStyles: axis === 'row' ? shiftMap(meta.rowStyles, f, limit) : meta.rowStyles,
     colStyles: axis === 'col' ? shiftMap(meta.colStyles, f, limit) : meta.colStyles,
@@ -238,6 +316,25 @@ export function deleteInMeta(meta: SheetMeta, axis: Axis, at: number, n: number)
       return range ? ({ ...c, range } as CondRule) : null;
     })
     .filter((c): c is CondRule => !!c);
+  const validations = meta.validations
+    .map((v) => {
+      const range = shiftRangeDelete(v.range, axis, at, n);
+      return range ? ({ ...v, range } as ValidationRule) : null;
+    })
+    .filter((v): v is ValidationRule => !!v);
+  let filter: AutoFilter | null = meta.filter;
+  if (filter) {
+    const range = shiftRangeDelete(filter.range, axis, at, n);
+    filter = range
+      ? {
+          range,
+          criteria: axis === 'col' ? shiftCriteria(filter.criteria, f) : filter.criteria,
+          hidden: axis === 'row' ? shiftSet(filter.hidden, f, limit) : filter.hidden,
+        }
+      : null;
+    // Si se borró la fila de encabezados, el filtro deja de tener sentido.
+    if (filter && axis === 'row' && meta.filter!.range.r1 >= at && meta.filter!.range.r1 < at + n) filter = null;
+  }
   const freeze = { ...meta.freeze };
   if (axis === 'row' && freeze.rows > at) freeze.rows = Math.max(at, freeze.rows - n);
   if (axis === 'col' && freeze.cols > at) freeze.cols = Math.max(at, freeze.cols - n);
@@ -251,6 +348,10 @@ export function deleteInMeta(meta: SheetMeta, axis: Axis, at: number, n: number)
     merges,
     condFormats,
     freeze,
+    validations,
+    filter,
+    hiddenRows: axis === 'row' ? shiftSet(meta.hiddenRows, f, limit) : meta.hiddenRows,
+    hiddenCols: axis === 'col' ? shiftSet(meta.hiddenCols, f, limit) : meta.hiddenCols,
   };
 }
 

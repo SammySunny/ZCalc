@@ -1,5 +1,5 @@
 import { CondEvaluator } from '../engine/condformat';
-import { mergeAt } from '../engine/sheetMeta';
+import { isRowHidden, mergeAt } from '../engine/sheetMeta';
 import { DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, DEFAULT_ROW_HEIGHT, type BorderSide } from '../engine/types';
 import type { Workbook } from '../engine/workbook';
 
@@ -17,11 +17,13 @@ function sheetHtml(wb: Workbook, index: number, grid: boolean): string {
   const { rows, cols } = wb.usedSize(index);
   if (rows === 0 || cols === 0) return `<h2>${esc(meta.name)}</h2><p class="empty">(hoja vacía)</p>`;
   const cond = new CondEvaluator(wb);
-  const colgroup = Array.from({ length: cols }, (_, c) => `<col style="width:${meta.colWidths.get(c) ?? DEFAULT_COL_WIDTH}px">`).join('');
+  const colgroup = Array.from({ length: cols }, (_, c) => meta.hiddenCols.has(c) ? '' : `<col style="width:${meta.colWidths.get(c) ?? DEFAULT_COL_WIDTH}px">`).join('');
   const body: string[] = [];
   for (let r = 0; r < rows; r++) {
+    if (isRowHidden(meta,r)) continue;
     const tds: string[] = [];
     for (let c = 0; c < cols; c++) {
+      if (meta.hiddenCols.has(c)) continue;
       const m = mergeAt(meta, r, c);
       if (m && (m.r1 !== r || m.c1 !== c)) continue;
       const span = m ? ` rowspan="${m.r2 - m.r1 + 1}" colspan="${m.c2 - m.c1 + 1}"` : '';

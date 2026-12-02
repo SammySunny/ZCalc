@@ -18,16 +18,22 @@ import {
   rangeCols,
   rangeContains,
   rangeRows,
+  rangesIntersect,
   singleRange,
 } from './address';
 import { DEFAULT_FORMATS, changeDecimals, displayValue, formatNumber, isDateFormat, type Display } from './format';
+import { compareValues, currentRegion, detectHeader, matchesCriterion } from './datatools';
+import { isValid, validationAt, ValidationError } from './validation';
 import {
   clearStyles,
   cleanStyle,
   deleteInMeta,
   emptyMeta,
   expandForMerges,
+  hiddenRowsOf,
   insertInMeta,
+  isColHidden,
+  isRowHidden,
   mergeAt,
   mergesWithout,
   patchStyles,
@@ -45,10 +51,12 @@ import {
   type CellPos,
   type CellStyle,
   type CondRule,
+  type FilterCriterion,
   type Freeze,
   type Range,
   type Selection,
   type SheetMeta,
+  type ValidationRule,
 } from './types';
 
 export const HF_CONFIG: Partial<ConfigParams> = {
@@ -78,6 +86,10 @@ export interface SheetData {
   freeze?: Freeze;
   condFormats?: CondRule[];
   showGrid?: boolean;
+  hiddenRows?: number[];
+  hiddenCols?: number[];
+  filter?: { range: Range; criteria: Record<number, FilterCriterion>; hidden: number[] } | null;
+  validations?: ValidationRule[];
 }
 
 export interface NameData {
@@ -288,6 +300,10 @@ export class Workbook {
       freeze: s.freeze ?? { rows: 0, cols: 0 },
       condFormats: s.condFormats ?? [],
       showGrid: s.showGrid ?? true,
+      hiddenRows: new Set(s.hiddenRows ?? []),
+      hiddenCols: new Set(s.hiddenCols ?? []),
+      filter: s.filter ? { range: s.filter.range, criteria: s.filter.criteria ?? {}, hidden: new Set(s.filter.hidden ?? []) } : null,
+      validations: s.validations ?? [],
     }));
     const wb = new Workbook(hf, metas);
     wb.active = Math.min(Math.max(0, data.activeSheet ?? 0), metas.length - 1);
@@ -318,6 +334,10 @@ export class Workbook {
         freeze: m.freeze,
         condFormats: [...m.condFormats],
         showGrid: m.showGrid,
+        hiddenRows: [...m.hiddenRows],
+        hiddenCols: [...m.hiddenCols],
+        filter: m.filter ? { range: m.filter.range, criteria: { ...m.filter.criteria }, hidden: [...m.filter.hidden] } : null,
+        validations: [...m.validations],
       })),
     };
   }
@@ -537,55 +557,69 @@ export class Workbook {
     this.selectRange({ r1: 0, c1: 0, r2: MAX_ROWS - 1, c2: MAX_COLS - 1 }, this.selection.active);
   }
 
-  /** Mueve la celda activa (o el extremo de la selección con extend). */
-  move(dRow: number, dCol: number, extend = false) {
-    const sel = this.selection;
-    if (extend) {
-      const f = sel.focus;
-      this.selectCell(f.row + dRow, f.col + dCol, true);
-      return;
-    }
-    let { row, col } = sel.active;
-    const m = mergeAt(this.meta, row, col);
-    if (m) {
-      if (dRow > 0) row = m.r2;
-      if (dCol > 0) col = m.c2;
-    }
-    this.selectCell(row + dRow, col + dCol);
+  /** Siguiente fila/columna visible en la dirección `step`; si no hay, devuelve `fallback`. */
+  private visibleIndex(axis: 'row' | 'col', i: number, step: number, fallback: number): number {
+    const meta = this.meta;
+    const max = axis === 'row' ? MAX_ROWS : MAX_COLS;
+    const hidden = axis === 'row' ? (x: number) => isRowHidden(meta, x) : (x: number) => isColHidden(meta, x);
+    if (step === 0) return i;
+    while (i >= 0 && i < max && hidden(i)) i += step;
+    return i < 0 || i >= max ? fallback : i;
   }
 
-  /** Ctrl + flecha: salta al borde del bloque de datos. */
+  /** Mueve la celda activa (o el extremo de la selección con extend), saltando filas y columnas ocultas. */
+  move(dRow: number, dCol: number, extend = false) {
+    const sel = this.selection;
+    let { row, col } = extend ? sel.focus : sel.active;
+    if (!extend) {
+      const m = mergeAt(this.meta, row, col);
+      if (m) {
+        if (dRow > 0) row = m.r2;
+        if (dCol > 0) col = m.c2;
+      }
+    }
+    const tr = Math.max(0, Math.min(MAX_ROWS - 1, row + dRow));
+    const tc = Math.max(0, Math.min(MAX_COLS - 1, col + dCol));
+    const nr = this.visibleIndex('row', tr, Math.sign(dRow), row);
+    const nc = this.visibleIndex('col', tc, Math.sign(dCol), col);
+    this.selectCell(nr, nc, extend);
+  }
+
+  /** Ctrl + flecha: salta al borde del bloque de datos (ignorando lo oculto). */
   jump(dRow: number, dCol: number, extend = false) {
     const sel = this.selection;
     const start = extend ? sel.focus : sel.active;
     const used = this.usedSize();
     let { row, col } = start;
-    const maxR = MAX_ROWS - 1;
-    const maxC = MAX_COLS - 1;
-    const inBounds = (r: number, c: number) => r >= 0 && c >= 0 && r <= maxR && c <= maxC;
+    const inBounds = (r: number, c: number) => r >= 0 && c >= 0 && r < MAX_ROWS && c < MAX_COLS;
     const filled = (r: number, c: number) => r < used.rows && c < used.cols && !this.isEmpty(r, c);
-    const nr = row + dRow;
-    const nc = col + dCol;
+    const step = (r: number, c: number): [number, number] => [
+      dRow ? this.visibleIndex('row', r + dRow, dRow, -1) : r,
+      dCol ? this.visibleIndex('col', c + dCol, dCol, -1) : c,
+    ];
+    let [nr, nc] = step(row, col);
     if (!inBounds(nr, nc)) return;
     if (filled(row, col) && filled(nr, nc)) {
-      while (inBounds(row + dRow, col + dCol) && filled(row + dRow, col + dCol)) {
-        row += dRow;
-        col += dCol;
+      while (inBounds(nr, nc) && filled(nr, nc)) {
+        row = nr;
+        col = nc;
+        [nr, nc] = step(row, col);
       }
     } else {
       row = nr;
       col = nc;
       while (!filled(row, col)) {
         const beyond = (dRow > 0 && row >= used.rows) || (dCol > 0 && col >= used.cols);
-        if (beyond || !inBounds(row + dRow, col + dCol)) {
+        [nr, nc] = step(row, col);
+        if (beyond || !inBounds(nr, nc)) {
           if (beyond) {
-            row = dRow > 0 ? maxR : row;
-            col = dCol > 0 ? maxC : col;
+            row = dRow > 0 ? this.visibleIndex('row', MAX_ROWS - 1, -1, row) : row;
+            col = dCol > 0 ? this.visibleIndex('col', MAX_COLS - 1, -1, col) : col;
           }
           break;
         }
-        row += dRow;
-        col += dCol;
+        row = nr;
+        col = nc;
       }
     }
     this.selectCell(row, col, extend);
@@ -600,7 +634,8 @@ export class Workbook {
     if (!multi || (merged && merged.r1 === r.r1 && merged.r2 === r.r2 && merged.c1 === r.c1 && merged.c2 === r.c2)) {
       const anchor = this.tabAnchor;
       if (dir === 'down' && anchor !== null) {
-        this.selectCell((merged ? merged.r2 : sel.active.row) + 1, anchor);
+        const next = (merged ? merged.r2 : sel.active.row) + 1;
+        this.selectCell(this.visibleIndex('row', Math.min(MAX_ROWS - 1, next), 1, sel.active.row), anchor);
         return;
       }
       const d = { down: [1, 0], up: [-1, 0], right: [0, 1], left: [0, -1], none: [0, 0] }[dir];
@@ -614,13 +649,17 @@ export class Workbook {
     const w = rangeCols(r);
     let idx = dir === 'down' || dir === 'up' ? (col - r.c1) * h + (row - r.r1) : (row - r.r1) * w + (col - r.c1);
     const total = h * w;
-    idx = (idx + (dir === 'up' || dir === 'left' ? -1 : 1) + total) % total;
-    if (dir === 'down' || dir === 'up') {
-      col = r.c1 + Math.floor(idx / h);
-      row = r.r1 + (idx % h);
-    } else {
-      row = r.r1 + Math.floor(idx / w);
-      col = r.c1 + (idx % w);
+    const meta = this.meta;
+    for (let tries = 0; tries < Math.min(total, 100_000); tries++) {
+      idx = (idx + (dir === 'up' || dir === 'left' ? -1 : 1) + total) % total;
+      if (dir === 'down' || dir === 'up') {
+        col = r.c1 + Math.floor(idx / h);
+        row = r.r1 + (idx % h);
+      } else {
+        row = r.r1 + Math.floor(idx / w);
+        col = r.c1 + (idx % w);
+      }
+      if (!isRowHidden(meta, row) && !isColHidden(meta, col)) break;
     }
     this.selections.set(this.meta.hfId, { ...sel, active: { row, col } });
     this.emit();
@@ -662,14 +701,37 @@ export class Workbook {
     this.emit();
   }
 
-  /** Confirma la edición; con fillSelection escribe en toda la selección (Ctrl+Enter). */
-  commitEdit(dir: MoveDir = 'down', fillSelection = false) {
+  /**
+   * Confirma la edición; con fillSelection escribe en toda la selección (Ctrl+Enter).
+   * Si la celda tiene validación y el valor no la cumple, se revierte y se lanza ValidationError
+   * (la edición queda abierta); con force se acepta igual (respuesta "Sí" a una advertencia).
+   */
+  commitEdit(dir: MoveDir = 'down', fillSelection = false, force = false) {
     const e = this.edit;
     if (!e) return;
     this.edit = null;
     const original = this.getEditText(e.row, e.col);
+    const before = this.docVersion;
     if (fillSelection) this.setRangeInput(this.selection.range, e.text);
     else if (e.text !== original) this.setCellInput(e.row, e.col, e.text);
+    const changed = this.docVersion !== before;
+    if (changed && !force) {
+      const target = fillSelection ? this.clampToUsed(this.selection.range, true) : singleRange(e.row,e.col);
+      let invalid: ValidationRule | undefined;
+      outer: for (let row = target.r1; row <= target.r2; row++) {
+        for (let col = target.c1; col <= target.c2; col++) {
+          const rule = validationAt(this, row, col);
+          if (rule && !isValid(this, rule, row, col)) { invalid = rule; break outer; }
+        }
+      }
+      if (invalid) {
+        this.undo();
+        this.redoStack.pop();
+        this.edit = e;
+        this.emit();
+        throw new ValidationError(invalid, dir, fillSelection);
+      }
+    }
     if (dir !== 'none') this.moveWithinSelection(dir);
     else this.emit();
   }
@@ -749,9 +811,19 @@ export class Workbook {
     const h = Math.min(r.r2, used.rows - 1) - r.r1 + 1;
     const w = Math.min(r.c2, used.cols - 1) - r.c1 + 1;
     if (h <= 0 || w <= 0) return;
-    const empty: RawCellContent[][] = Array.from({ length: h }, () => Array<RawCellContent>(w).fill(null));
+    const filtered = this.meta.filter?.hidden ?? new Set<number>();
+    const segments: Array<[number, number]> = [];
+    for (let row = r.r1; row < r.r1 + h; row++) {
+      if (filtered.has(row)) continue;
+      const last = segments[segments.length - 1];
+      if (last && last[1] === row - 1) last[1] = row;
+      else segments.push([row, row]);
+    }
     this.transact('Borrar contenido', () => {
-      this.hfCall(() => this.hf.setCellContents(this.addr(r.r1, r.c1), empty));
+      for (const [a, b] of segments) {
+        const empty: RawCellContent[][] = Array.from({ length: b - a + 1 }, () => Array<RawCellContent>(w).fill(null));
+        this.hfCall(() => this.hf.setCellContents(this.addr(a, r.c1), empty));
+      }
     });
   }
 
@@ -1064,6 +1136,11 @@ export class Workbook {
   /** Copia la selección; devuelve texto TSV y HTML para el portapapeles del sistema. */
   copy(cut = false): { text: string; html: string } {
     const range = this.clampToUsed(this.selection.range, true);
+    const hidden = this.hiddenIn(range);
+    if (hidden.rows.size || hidden.cols.size) {
+      if (cut) throw new WorkbookError('No se puede cortar una selección con celdas ocultas. Copiá las visibles o quitá el filtro antes de moverlas.');
+      return this.copyVisible(range, hidden);
+    }
     const hfRange = this.hfRange(range);
     const values = cut ? this.hf.cut(hfRange) : this.hf.copy(hfRange);
     const rows: string[] = [];
@@ -1094,6 +1171,36 @@ export class Workbook {
     this.clipboard = { hfSheet: this.meta.hfId, range, cut, text, values, styles };
     this.emit();
     return { text, html: `<table>${htmlRows.join('')}</table>` };
+  }
+
+  /** Filas y columnas ocultas dentro de un rango. */
+  hiddenIn(range: Range): { rows: Set<number>; cols: Set<number> } {
+    const rows = new Set<number>();
+    const cols = new Set<number>();
+    for (const r of hiddenRowsOf(this.meta)) if (r >= range.r1 && r <= range.r2) rows.add(r);
+    for (const c of this.meta.hiddenCols) if (c >= range.c1 && c <= range.c2) cols.add(c);
+    return { rows, cols };
+  }
+
+  /** Como en Excel con filtros: se copian solo las celdas visibles (como valores). */
+  private copyVisible(range: Range, hidden: { rows: Set<number>; cols: Set<number> }): { text: string; html: string } {
+    const lines: string[] = [];
+    const htmlRows: string[] = [];
+    for (let r = range.r1; r <= range.r2; r++) {
+      if (hidden.rows.has(r)) continue;
+      const cells: string[] = [];
+      for (let c = range.c1; c <= range.c2; c++) {
+        if (hidden.cols.has(c)) continue;
+        const t = this.getDisplay(r, c).text;
+        cells.push(/[\t\n"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);
+      }
+      lines.push(cells.join('\t'));
+      htmlRows.push(`<tr>${cells.map((t) => `<td>${escapeHtml(t)}</td>`).join('')}</tr>`);
+    }
+    this.clipboard = null;
+    this.hf.clearClipboard();
+    this.emit();
+    return { text: lines.join('\n'), html: `<table>${htmlRows.join('')}</table>` };
   }
 
   clearClipboardMark() {
@@ -1294,6 +1401,243 @@ export class Workbook {
     this.fill({ ...r, c2: r.c1 }, r, false);
   }
 
+  // ---------- Ocultar y mostrar ----------
+
+  setHidden(axis: Axis, a: number, b: number, hide: boolean) {
+    const meta = this.meta;
+    const set = new Set(axis === 'row' ? meta.hiddenRows : meta.hiddenCols);
+    if (hide) {
+      if (b - a > 100_000) throw new WorkbookError('Seleccioná menos filas o columnas para ocultar.');
+      for (let i = a; i <= b; i++) set.add(i);
+    } else {
+      for (const i of [...set]) if (i >= a && i <= b) set.delete(i);
+    }
+    let filter = meta.filter;
+    if (!hide && axis === 'row' && filter && [...filter.hidden].some((r) => r >= a && r <= b)) {
+      filter = { ...filter, hidden: new Set([...filter.hidden].filter((r) => r < a || r > b)) };
+    }
+    const label = `${hide ? 'Ocultar' : 'Mostrar'} ${axis === 'row' ? 'filas' : 'columnas'}`;
+    this.transact(label, () => this.updateMeta(this.active, axis === 'row' ? { hiddenRows: set, filter } : { hiddenCols: set }));
+  }
+
+  // ---------- Ordenar y quitar duplicados ----------
+
+  /** Rango de datos para ordenar/filtrar: la selección (si es de varias celdas) o la región actual. */
+  dataRange(): Range {
+    const sel = this.selection;
+    const r = sel.range;
+    const f = this.meta.filter;
+    if (f && rangeContains(f.range, sel.active.row, sel.active.col) && r.r1 === r.r2 && r.c1 === r.c2) return f.range;
+    if ((r.r1 !== r.r2 || r.c1 !== r.c2) && !(isFullColumns(r) && isFullRows(r))) return this.clampToUsed(r);
+    return currentRegion(this, sel.active.row, sel.active.col);
+  }
+
+  detectHeader(range: Range): boolean {
+    const f = this.meta.filter;
+    if (f && f.range.r1 === range.r1 && f.range.c1 <= range.c1 && f.range.c2 >= range.c2) return true;
+    return detectHeader(this, range);
+  }
+
+  /** Reescribe las filas de `area`: la fila destino i toma la fila origen src[i] (null = vacía). */
+  private permuteRows(area: Range, src: Array<number | null>, label: string) {
+    const w = rangeCols(area);
+    const h = rangeRows(area);
+    const serialized = this.hf.getRangeSerialized(this.hfRange(area));
+    const formulaRow = serialized.map((row) => row.some((v) => typeof v === 'string' && v.startsWith('=')));
+    const out: RawCellContent[][] = [];
+    for (let i = 0; i < h; i++) {
+      const s = src[i];
+      const t = area.r1 + i;
+      if (s === null || s === undefined) out.push(Array<RawCellContent>(w).fill(null));
+      else if (s === t || !formulaRow[s - area.r1]) out.push(serialized[s - area.r1]);
+      else {
+        const from = this.hfRange({ r1: s, r2: s, c1: area.c1, c2: area.c2 });
+        const to = this.hfRange({ r1: t, r2: t, c1: area.c1, c2: area.c2 });
+        out.push(this.hf.getFillRangeData(from, to)[0]);
+      }
+    }
+    const orig = this.meta.styles;
+    const styles = new Map(orig);
+    for (let i = 0; i < h; i++) {
+      const s = src[i];
+      const t = area.r1 + i;
+      for (let c = area.c1; c <= area.c2; c++) {
+        const st = s === null || s === undefined ? undefined : orig.get(cellKey(s, c));
+        if (st) styles.set(cellKey(t, c), st);
+        else styles.delete(cellKey(t, c));
+      }
+    }
+    this.transact(label, () => {
+      this.hfCall(() => this.hf.setCellContents(this.addr(area.r1, area.c1), out));
+      this.updateMeta(this.active, { styles });
+    });
+  }
+
+  /** Ordena las filas del rango según una o más columnas (estable, vacías al final). */
+  sort(range: Range, keys: Array<{ col: number; desc: boolean }>, hasHeader: boolean) {
+    const r = this.clampToUsed(range);
+    const area = { ...r, r1: hasHeader ? r.r1 + 1 : r.r1 };
+    if (area.r1 > area.r2 || keys.length === 0) return;
+    if (this.meta.merges.some((m) => rangesIntersect(m, area))) {
+      throw new WorkbookError('No se puede ordenar un rango que contiene celdas combinadas.');
+    }
+    const n = rangeRows(area);
+    const vals = keys.map((k) => Array.from({ length: n }, (_, i) => this.getValue(area.r1 + i, k.col)));
+    const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => {
+      for (let k = 0; k < keys.length; k++) {
+        const c = compareValues(vals[k][a], vals[k][b], keys[k].desc);
+        if (c) return c;
+      }
+      return a - b;
+    });
+    if (order.every((v, i) => v === i)) return;
+    this.transact('Ordenar', () => {
+      this.permuteRows(area, order.map((i) => area.r1 + i), 'Ordenar');
+      const f = this.meta.filter;
+      if (f && rangesIntersect(f.range, area)) this.reapplyFilter();
+    });
+  }
+
+  /** Quita filas repetidas según las columnas indicadas; devuelve cuántas se quitaron. */
+  removeDuplicates(range: Range, cols: number[], hasHeader: boolean): number {
+    const r = this.clampToUsed(range);
+    const area = { ...r, r1: hasHeader ? r.r1 + 1 : r.r1 };
+    if (area.r1 > area.r2 || cols.length === 0) return 0;
+    if (this.meta.merges.some((m) => rangesIntersect(m, area))) {
+      throw new WorkbookError('No se pueden quitar duplicados de un rango con celdas combinadas.');
+    }
+    const seen = new Set<string>();
+    const keep: number[] = [];
+    for (let row = area.r1; row <= area.r2; row++) {
+      const key = JSON.stringify(
+        cols.map((c) => {
+          const v = this.getValue(row, c);
+          return typeof v === 'string' ? v.toLowerCase() : v instanceof DetailedCellError ? v.value : v;
+        }),
+      );
+      if (seen.has(key)) continue;
+      seen.add(key);
+      keep.push(row);
+    }
+    const removed = rangeRows(area) - keep.length;
+    if (removed > 0) {
+      const src: Array<number | null> = Array.from({ length: rangeRows(area) }, (_, i) => keep[i] ?? null);
+      this.permuteRows(area, src, 'Quitar duplicados');
+    }
+    return removed;
+  }
+
+  // ---------- Filtros ----------
+
+  toggleFilter() {
+    if (this.meta.filter) {
+      this.transact('Quitar filtro', () => this.updateMeta(this.active, { filter: null }));
+      return;
+    }
+    const range = this.dataRange();
+    if (rangeRows(range) * rangeCols(range) === 1 && this.isEmpty(range.r1, range.c1)) {
+      throw new WorkbookError('Seleccioná una celda dentro de los datos que querés filtrar.');
+    }
+    this.transact('Filtro', () => this.updateMeta(this.active, { filter: { range, criteria: {}, hidden: new Set() } }));
+  }
+
+  /** Extiende el rango del filtro hacia abajo si se agregaron datos debajo. */
+  private extendedFilterRange(range: Range): Range {
+    const used = this.usedSize();
+    let r2 = range.r2;
+    const rowFilled = (row: number) => {
+      for (let c = range.c1; c <= range.c2; c++) if (!this.isEmpty(row, c)) return true;
+      return false;
+    };
+    while (r2 + 1 < used.rows && rowFilled(r2 + 1)) r2++;
+    return { ...range, r2 };
+  }
+
+  private computeFilterHidden(range: Range, criteria: Readonly<Record<number, FilterCriterion>>, skipCol?: number): Set<number> {
+    const hidden = new Set<number>();
+    const entries = Object.entries(criteria)
+      .map(([k, v]) => [Number(k), v] as const)
+      .filter(([c]) => c !== skipCol && c >= range.c1 && c <= range.c2);
+    if (!entries.length) return hidden;
+    for (let row = range.r1 + 1; row <= range.r2; row++) {
+      for (const [c, crit] of entries) {
+        if (!matchesCriterion(this, crit, row, c)) {
+          hidden.add(row);
+          break;
+        }
+      }
+    }
+    return hidden;
+  }
+
+  setFilterCriterion(col: number, crit: FilterCriterion | null) {
+    const f = this.meta.filter;
+    if (!f) return;
+    const range = this.extendedFilterRange(f.range);
+    const criteria = { ...f.criteria };
+    if (crit && (crit.values || crit.condition)) criteria[col] = crit;
+    else delete criteria[col];
+    const hidden = this.computeFilterHidden(range, criteria);
+    this.transact('Filtrar', () => this.updateMeta(this.active, { filter: { range, criteria, hidden } }));
+  }
+
+  reapplyFilter() {
+    const f = this.meta.filter;
+    if (!f) return;
+    const range = this.extendedFilterRange(f.range);
+    const hidden = this.computeFilterHidden(range, f.criteria);
+    this.transact('Volver a aplicar filtro', () => this.updateMeta(this.active, { filter: { range, criteria: f.criteria, hidden } }));
+  }
+
+  clearFilterCriteria() {
+    const f = this.meta.filter;
+    if (!f) return;
+    this.transact('Borrar filtros', () => this.updateMeta(this.active, { filter: { ...f, criteria: {}, hidden: new Set() } }));
+  }
+
+  /** Valores distintos (texto visible) de una columna del filtro, considerando los demás filtros. */
+  filterValues(col: number): { values: string[]; hasBlank: boolean } {
+    const f = this.meta.filter;
+    if (!f) return { values: [], hasBlank: false };
+    const range = this.extendedFilterRange(f.range);
+    const others = this.computeFilterHidden(range, f.criteria, col);
+    const map = new Map<string, CellValue>();
+    let hasBlank = false;
+    for (let row = range.r1 + 1; row <= range.r2; row++) {
+      if (others.has(row) || this.meta.hiddenRows.has(row)) continue;
+      const v = this.getValue(row, col);
+      if (v === null || v === '') {
+        hasBlank = true;
+        continue;
+      }
+      const t = this.getDisplay(row, col).text;
+      if (!map.has(t)) map.set(t, v);
+      if (map.size >= 10_000) break;
+    }
+    const values = [...map.entries()].sort((a, b) => compareValues(a[1], b[1], false) || a[0].localeCompare(b[0])).map(([t]) => t);
+    return { values, hasBlank };
+  }
+
+  // ---------- Validación de datos ----------
+
+  validationAt(row: number, col: number): ValidationRule | undefined {
+    return validationAt(this, row, col);
+  }
+
+  /** Agrega una regla; reemplaza las que queden completamente dentro de su rango. */
+  setValidation(rule: ValidationRule) {
+    const rest = this.meta.validations.filter(
+      (v) => !(v.range.r1 >= rule.range.r1 && v.range.r2 <= rule.range.r2 && v.range.c1 >= rule.range.c1 && v.range.c2 <= rule.range.c2),
+    );
+    this.transact('Validación de datos', () => this.updateMeta(this.active, { validations: [...rest, rule] }));
+  }
+
+  clearValidations(range: Range) {
+    const rest = this.meta.validations.filter((v) => !rangesIntersect(v.range, range));
+    if (rest.length === this.meta.validations.length) return;
+    this.transact('Borrar validación', () => this.updateMeta(this.active, { validations: rest }));
+  }
+
   // ---------- Autosuma y estadísticas ----------
 
   /** Devuelve la fórmula de autosuma para la celda activa, o null si se insertaron sumas en la selección. */
@@ -1328,8 +1672,11 @@ export class Workbook {
     if (r2 < range.r1 || c2 < range.c1) return { count: 0, numbers: 0, sum: 0, min: 0, max: 0 };
     if ((r2 - range.r1 + 1) * (c2 - range.c1 + 1) > limit) return null;
     const s: RangeStats = { count: 0, numbers: 0, sum: 0, min: Infinity, max: -Infinity };
+    const meta = this.meta;
     for (let r = range.r1; r <= r2; r++) {
+      if (isRowHidden(meta, r)) continue;
       for (let c = range.c1; c <= c2; c++) {
+        if (meta.hiddenCols.has(c)) continue;
         const v = this.getValue(r, c);
         if (v === null) continue;
         s.count++;

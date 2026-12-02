@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { cellName, rangeName } from '../engine/address';
 import { mergeAt } from '../engine/sheetMeta';
+import { ValidationError } from '../engine/validation';
 import type { Workbook } from '../engine/workbook';
 import { applyAutocomplete, autocompleteState, functionAtCaret, FunctionHint, FunctionList, toggleAbsolute } from './editing';
 
@@ -8,9 +9,10 @@ interface Props {
   wb: Workbook;
   onDone: () => void;
   onError: (msg: string) => void;
+  onInvalid: (error: ValidationError) => void;
 }
 
-export function FormulaBar({ wb, onDone, onError }: Props) {
+export function FormulaBar({ wb, onDone, onError, onInvalid }: Props) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [nameText, setNameText] = useState<string | null>(null);
   const [acIndex, setAcIndex] = useState(0);
@@ -37,6 +39,7 @@ export function FormulaBar({ wb, onDone, onError }: Props) {
     try {
       wb.commitEdit(dir, fill);
     } catch (err) {
+      if (err instanceof ValidationError) { onInvalid(err); return; }
       onError((err as Error).message);
       wb.cancelEdit();
     }

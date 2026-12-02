@@ -8,6 +8,7 @@ import { applyAutocomplete, autocompleteState, functionAtCaret, FunctionHint, Fu
 import { Layout } from './layout';
 import { fontFor, Renderer, type Overlay } from './renderer';
 import { textColor, type GridTheme } from '../ui/theme';
+import { listOptions, ValidationError } from '../engine/validation';
 
 export interface GridHandle {
   focus(): void;
@@ -30,6 +31,8 @@ interface Props {
   onShortcut: (e: KeyboardEvent | React.KeyboardEvent) => boolean;
   onError: (msg: string) => void;
   theme: GridTheme;
+  onFilter: (col: number) => void;
+  onInvalid: (error: ValidationError) => void;
   ref?: Ref<GridHandle>;
 }
 
@@ -43,7 +46,7 @@ type Drag =
 
 const RESIZE_SLOP = 4;
 
-export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, theme, ref }: Props) {
+export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, theme, onFilter, onInvalid, ref }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -415,7 +418,11 @@ export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, t
       return;
     }
     if (wb.edit) {
-      wb.commitEdit('none');
+      try { wb.commitEdit('none'); } catch (err) {
+        if (err instanceof ValidationError) onInvalid(err);
+        else onError((err as Error).message);
+        return;
+      }
       pointRef.current = null;
     }
     focusEditor();
@@ -503,7 +510,13 @@ export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, t
     e.preventDefault();
     const { x, y } = localPos(e);
     const hit = hitTest(x, y);
-    if (wb.edit) wb.commitEdit('none');
+    if (wb.edit) {
+      try { wb.commitEdit('none'); } catch (err) {
+        if (err instanceof ValidationError) onInvalid(err);
+        else onError((err as Error).message);
+        return;
+      }
+    }
     const s = wb.selection.range;
     if (hit.kind === 'col') {
       if (!(s.r1 === 0 && s.r2 === MAX_ROWS - 1 && hit.index >= s.c1 && hit.index <= s.c2)) {
@@ -549,10 +562,12 @@ export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, t
     try {
       wb.commitEdit(dir, fill);
     } catch (err) {
-      onError((err as Error).message);
-      wb.cancelEdit();
+      if (err instanceof ValidationError) onInvalid(err);
+      else { onError((err as Error).message); wb.cancelEdit(); }
+      return false;
     }
     pointRef.current = null;
+    return true;
   };
 
   const movePoint = (dRow: number, dCol: number, extend: boolean) => {
@@ -634,7 +649,7 @@ export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, t
             movePoint(d[0], d[1], e.shiftKey);
             return;
           }
-          commit('none');
+          if (!commit('none')) return;
           wb.move(d[0], d[1]);
           return;
         }
@@ -815,6 +830,8 @@ export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, t
   }
   const showEditor = !!edit;
   const hint = edit && edit.text.startsWith('=') && !acVisible ? functionAtCaret(edit.text, edit.caret) : null;
+  const validation = wb.validationAt(sel.active.row, sel.active.col);
+  const dropdownOptions = !edit && validation?.type === 'list' && validation.showDropdown ? listOptions(wb,validation) : [];
 
   void dragTick;
 
@@ -867,6 +884,25 @@ export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, t
         }}
         readOnly={!!edit && edit.origin === 'bar'}
       />
+      {meta.filter && Array.from({ length: meta.filter.range.c2 - meta.filter.range.c1 + 1 }, (_,i) => meta.filter!.range.c1+i).map(c => {
+        const r = meta.filter!.range.r1;
+        const rect = layout.rectOf(r,c);
+        if (!layout.cols.sizeOf(c) || !layout.rows.sizeOf(r) || rect.x + rect.w <= layout.headerW || rect.y < layout.headerH || rect.y >= layout.viewH || rect.x >= layout.viewW) return null;
+        return <button key={c} className={`grid-filter${meta.filter!.criteria[c] ? ' filtered' : ''}`}
+          aria-label={`Filtrar columna ${c + 1}`} style={{left:rect.x+rect.w-20,top:rect.y+2,height:Math.min(rect.h-4,24)}}
+          onClick={() => onFilter(c)}>{meta.filter!.criteria[c]
+            ? <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2 3h12l-5 6v4H7V9z" fill="currentColor" /></svg>
+            : '▾'}</button>;
+      })}
+      {dropdownOptions.length > 0 && er.x >= layout.headerW && er.y >= layout.headerH && er.x < layout.viewW && er.y < layout.viewH &&
+        <select className="cell-validation-list" aria-label="Elegir valor de la lista"
+          style={{left:er.x+er.w-20,top:er.y+1,width:20,height:Math.max(18,er.h-2)}} value=""
+          onChange={e => {
+            wb.beginEdit({text:e.target.value});
+            commit('none');
+            focusEditor();
+          }}><option value="" disabled>▾</option>{dropdownOptions.map(v => <option key={v} value={v}>{v}</option>)}</select>}
+      {!edit && validation?.inputMessage && <div className="validation-hint">{validation.inputMessage}</div>}
       {acVisible && ac && (
         <FunctionList items={ac.items} index={Math.min(acIndex, ac.items.length - 1)} x={Math.max(layout.headerW, er.x)} y={Math.max(layout.headerH, er.y) + edH + 2} onPick={pickAutocomplete} />
       )}

@@ -1,4 +1,5 @@
 import { Axis } from '../engine/axis';
+import { effectiveSizes, hiddenRowsOf } from '../engine/sheetMeta';
 import { DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, MAX_COLS, MAX_ROWS, type SheetMeta } from '../engine/types';
 
 export const HEADER_W = 48;
@@ -56,8 +57,8 @@ export class Layout {
     readonly scrollX: number,
     readonly scrollY: number,
   ) {
-    this.cols = scaledAxis(meta.colWidths, DEFAULT_COL_WIDTH, MAX_COLS, zoom);
-    this.rows = scaledAxis(meta.rowHeights, DEFAULT_ROW_HEIGHT, MAX_ROWS, zoom);
+    this.cols = scaledAxis(effectiveSizes(meta.colWidths, meta.hiddenCols), DEFAULT_COL_WIDTH, MAX_COLS, zoom);
+    this.rows = scaledAxis(effectiveSizes(meta.rowHeights, hiddenRowsOf(meta)), DEFAULT_ROW_HEIGHT, MAX_ROWS, zoom);
     const lastRow = this.rows.indexAt(scrollY + viewH) + 1;
     const digits = String(lastRow).length;
     this.headerW = Math.round(Math.max(HEADER_W, digits * 8 + 14) * Math.max(0.75, zoom));

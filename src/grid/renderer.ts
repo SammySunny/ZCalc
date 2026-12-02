@@ -161,8 +161,12 @@ export class Renderer {
       const bottom = qy(q.r1 + 1);
       const left = qx(q.c0);
       const right = qx(q.c1 + 1);
-      for (let c = q.c0; c <= q.c1; c++) ctx.fillRect(qx(c + 1) - 1, top, 1, bottom - top);
-      for (let r = q.r0; r <= q.r1; r++) ctx.fillRect(left, qy(r + 1) - 1, right - left, 1);
+      for (let c = q.c0; c <= q.c1; c++) {
+        if (L.cols.sizeOf(c) > 0) ctx.fillRect(qx(c + 1) - 1, top, 1, bottom - top);
+      }
+      for (let r = q.r0; r <= q.r1; r++) {
+        if (L.rows.sizeOf(r) > 0) ctx.fillRect(left, qy(r + 1) - 1, right - left, 1);
+      }
     }
 
     const visible: Range = { r1: q.r0, c1: q.c0, r2: q.r1, c2: q.c1 };
@@ -178,9 +182,11 @@ export class Renderer {
     const borders: Array<() => void> = [];
 
     for (let r = q.r0; r <= q.r1; r++) {
+      if (L.rows.sizeOf(r) === 0) continue;
       const y = qy(r);
       const h = qy(r + 1) - y;
       for (let c = q.c0; c <= q.c1; c++) {
+        if (L.cols.sizeOf(c) === 0) continue;
         if (covered.size && covered.has(cellKey(r, c))) continue;
         const inData = r < used.rows && c < used.cols;
         const hasStyle = hasLineStyles || meta.styles.has(cellKey(r, c));
@@ -436,6 +442,7 @@ export class Renderer {
       ctx.rect(q.x, 0, q.w, L.headerH);
       ctx.clip();
       for (let c = q.c0; c <= q.c1; c++) {
+        if (L.cols.sizeOf(c) === 0) continue;
         const x = L.headerW + L.cols.offsetOf(c) - q.scrollX;
         const w = L.cols.sizeOf(c);
         const inSel = c >= sel.c1 && c <= sel.c2;
@@ -462,6 +469,7 @@ export class Renderer {
       ctx.rect(0, q.y, L.headerW, q.h);
       ctx.clip();
       for (let r = q.r0; r <= q.r1; r++) {
+        if (L.rows.sizeOf(r) === 0) continue;
         const y = L.headerH + L.rows.offsetOf(r) - q.scrollY;
         const h = L.rows.sizeOf(r);
         const inSel = r >= sel.r1 && r <= sel.r2;

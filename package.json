@@ -1,7 +1,7 @@
 {
   "name": "zcalc",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Hoja de cálculo web instalable (PWA), compatible con xlsx, ods y csv",
   "license": "GPL-3.0-only",
   "type": "module",
@@ -16,8 +16,10 @@
   },
   "dependencies": {
     "exceljs": "^4.4.0",
+    "fast-xml-parser": "^5.12.1",
     "hyperformula": "3.5.0",
     "idb": "^8.0.4",
+    "jszip": "^3.10.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"

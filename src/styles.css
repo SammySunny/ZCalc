@@ -1001,3 +1001,19 @@ kbd {
 :root[data-theme='dark'] :focus-visible {
   outline-color: #00ffbc;
 }
+
+.filter-values { max-height: 240px; overflow: auto; margin: 10px 0; }
+.filter-values label { display: block; padding: 4px; }
+.modal-body > label:not(.field) { display: block; margin: 8px 0; }
+input[type='checkbox'] { accent-color: var(--accent); }
+.grid-filter, .cell-validation-list {
+  position: absolute; z-index: 6; padding: 0;
+  border: 1px solid var(--border); border-radius: 3px;
+  background: var(--surface); color: var(--text); cursor: pointer;
+}
+.grid-filter { width: 18px; }
+.grid-filter.filtered { color: var(--accent); font-weight: bold; border-color: var(--accent); }
+.validation-hint {
+  position: absolute; right: 20px; bottom: 10px; z-index: 6; max-width: 300px;
+  padding: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}

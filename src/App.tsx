@@ -3,6 +3,8 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
 import { isFullColumns, isFullRows, rangeCols, rangeRows } from './engine/address';
 import { MAX_COLS, MAX_ROWS } from './engine/types';
 import { Workbook } from './engine/workbook';
+import { ValidationError } from './engine/validation';
+import { DuplicatesDialog, FilterDialog, SortDialog, ValidationAlert, ValidationDialog } from './ui/DataDialogs';
 import { Grid, type GridHandle, type GridMenuRequest } from './grid/Grid';
 import { SAVE_FORMATS, formatFromName, readWorkbookFile, writeWorkbookFile, type SaveFormat } from './io/formats';
 import { baseName, downloadFile, hasFileSystemAccess, openFileDialog, readHandle, saveAsDialog, writeHandle, ensurePermission } from './io/files';
@@ -42,6 +44,9 @@ type DialogState =
   | { kind: 'find' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }
+  | { kind: 'sort' | 'validation' | 'duplicates' }
+  | { kind: 'filter'; col: number }
+  | { kind: 'invalid'; error: ValidationError }
   | null;
 
 interface Toast {
@@ -343,7 +348,8 @@ export default function App() {
         if (w.edit) w.commitEdit('none');
         fn();
       } catch (e) {
-        notify((e as Error).message, 'error');
+        if (e instanceof ValidationError) setDialog({ kind: 'invalid', error: e });
+        else notify((e as Error).message, 'error');
       }
       gridRef.current?.focus();
     },
@@ -436,6 +442,28 @@ export default function App() {
         case 'find':
           setDialog({ kind: 'find' });
           break;
+        case 'sort':
+        case 'validation':
+        case 'duplicates':
+          act(() => setDialog({ kind: cmd }));
+          break;
+        case 'filter':
+          act(() => w.toggleFilter());
+          break;
+        case 'clearFilters':
+          act(() => w.clearFilterCriteria());
+          break;
+        case 'reapplyFilter':
+          act(() => w.reapplyFilter());
+          break;
+        case 'hideRows':
+        case 'showRows':
+        case 'hideCols':
+        case 'showCols': {
+          const rows = cmd.endsWith('Rows');
+          act(() => w.setHidden(rows ? 'row' : 'col', rows ? sel.r1 : sel.c1, rows ? sel.r2 : sel.c2, cmd.startsWith('hide')));
+          break;
+        }
         case 'insertRowsAbove':
           act(() => w.insert('row', sel.r1, rowsSel));
           break;
@@ -619,6 +647,7 @@ export default function App() {
         return true;
       }
       if (!ctrl || e.altKey) return false;
+      if (e.shiftKey && k === 'l') { run('filter'); return true; }
       const map: Record<string, string> = {
         s: e.shiftKey ? 'saveAs' : 'save',
         o: 'open',
@@ -779,6 +808,23 @@ export default function App() {
       ],
     },
     {
+      label: 'Datos',
+      items: [
+        { label: 'Ordenar…', onSelect: () => run('sort') },
+        { label: 'Filtro', checked: !!wb.meta.filter, onSelect: () => run('filter') },
+        { label: 'Borrar filtros', disabled: !wb.meta.filter, onSelect: () => run('clearFilters') },
+        { label: 'Volver a aplicar filtro', disabled: !wb.meta.filter, onSelect: () => run('reapplyFilter') },
+        sep,
+        { label: 'Validación de datos…', onSelect: () => run('validation') },
+        { label: 'Quitar duplicados…', onSelect: () => run('duplicates') },
+        sep,
+        { label: 'Ocultar filas', onSelect: () => run('hideRows') },
+        { label: 'Mostrar filas seleccionadas', onSelect: () => run('showRows') },
+        { label: 'Ocultar columnas', onSelect: () => run('hideCols') },
+        { label: 'Mostrar columnas seleccionadas', onSelect: () => run('showCols') },
+      ],
+    },
+    {
       label: 'Hoja',
       items: [
         { label: 'Insertar hoja', onSelect: () => run('insertSheet') },
@@ -868,7 +914,8 @@ export default function App() {
     >
       <MenuBar menus={menus} title={doc.title} dirty={dirty} dark={theme === 'dark'} onToggleDark={toggleTheme} />
       <Toolbar wb={wb} run={run} act={act} canInstall={!!installEvt} />
-      <FormulaBar wb={wb} onDone={() => gridRef.current?.focus()} onError={(m) => notify(m, 'error')} />
+      <FormulaBar wb={wb} onDone={() => gridRef.current?.focus()} onError={(m) => notify(m, 'error')}
+        onInvalid={(error) => setDialog({kind:'invalid', error})} />
       <Grid
         ref={gridRef}
         wb={wb}
@@ -879,6 +926,8 @@ export default function App() {
         onShortcut={onShortcut}
         onError={(m) => notify(m, 'error')}
         theme={GRID_THEMES[theme]}
+        onFilter={(col) => act(() => setDialog({ kind: 'filter', col }))}
+        onInvalid={(error) => setDialog({ kind: 'invalid', error })}
       />
       <SheetTabs
         wb={wb}
@@ -907,6 +956,14 @@ export default function App() {
       {dialog?.kind === 'find' && <FindDialog wb={wb} act={act} onClose={closeDialog} />}
       {dialog?.kind === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
       {dialog?.kind === 'about' && <AboutDialog onClose={closeDialog} />}
+      {dialog?.kind === 'sort' && <SortDialog wb={wb} onClose={closeDialog} />}
+      {dialog?.kind === 'filter' && wb.meta.filter && <FilterDialog key={`${wb.meta.hfId}-${dialog.col}`} wb={wb} col={dialog.col} onClose={closeDialog} />}
+      {dialog?.kind === 'validation' && <ValidationDialog wb={wb} onClose={closeDialog} />}
+      {dialog?.kind === 'duplicates' && <DuplicatesDialog wb={wb} onClose={closeDialog} onResult={(n) => notify(`Se quitaron ${n} filas duplicadas.`)} />}
+      {dialog?.kind === 'invalid' && <ValidationAlert error={dialog.error} onClose={closeDialog} onAccept={() => {
+        wb.commitEdit(dialog.error.dir, dialog.error.fill, true);
+        closeDialog();
+      }} />}
       {dialog?.kind === 'recent' && (
         <RecentDialog
           docs={dialog.docs}

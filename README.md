@@ -10,7 +10,7 @@ Excel y LibreOffice Calc.
   o las flechas mientras se escribe una fórmula, autocompletado de funciones con ayuda en castellano.
 - Selección, Ctrl+flechas, copiar/cortar/pegar (con Excel y Calc incluidos), pegar valores, controlador de
   relleno con series (1, 2, 3…, fechas, "Ítem 1"), Ctrl+D / Ctrl+R, autosuma.
-- Deshacer/rehacer ilimitado (hasta 500 pasos) de datos, formato y estructura.
+- Deshacer/rehacer hasta 500 pasos de datos, formato y estructura.
 - Formato: fuente, tamaño, negrita, cursiva, subrayado, tachado, colores, relleno, bordes, alineación,
   ajuste de texto, combinar celdas, formatos de número (moneda, %, fechas, personalizados), formato
   condicional (comparaciones, texto, escala de colores), inmovilizar paneles, ancho/alto y autoajuste.
@@ -18,6 +18,8 @@ Excel y LibreOffice Calc.
 - Archivos: abrir y guardar **.xlsx** (con formato), **.ods** y **.csv**; abrir también .xls y .xlsb.
   Imprimir o exportar a **PDF**. Autoguardado en el dispositivo y lista de documentos recientes.
 - Buscar y reemplazar, Ir a, zoom, estadísticas de la selección en la barra de estado.
+- **Datos:** ordenar por varios criterios, filtros por valores o condiciones, validación (listas desplegables,
+  enteros, decimales, fechas y longitud del texto), quitar duplicados, ocultar y mostrar filas/columnas.
 - **Modo oscuro** (interruptor arriba a la derecha o *Ver → Modo oscuro*): fondos negros, bordes y detalles en
   `#00FFBC`. Es solo visual: los archivos guardados, impresos o exportados a PDF no cambian.
 
@@ -42,6 +44,23 @@ Los documentos se guardan solo en el dispositivo: nada se envía a ningún servi
 Los nombres de función van en inglés (como se guardan en los .xlsx): `=SUM(A1:A10)`, `=IF(B2>0,"Sí","No")`.
 Los argumentos se pueden separar con coma o con punto y coma. El separador decimal es el punto.
 Las fechas se escriben `dd/mm/aaaa`.
+
+### Datos (fase 5)
+
+- **Datos → Ordenar…**: revisá que el rango incluya todas las columnas relacionadas. Podés agregar criterios
+  y decidir si la primera fila es un encabezado. Las fórmulas y los estilos acompañan a sus filas.
+- **Datos → Filtro** (Ctrl+Mayús+L): activa las flechas en los encabezados. Cada flecha permite elegir
+  valores, buscar o definir una condición. Los filtros de varias columnas se combinan.
+- Al copiar datos filtrados se copian solo los valores visibles; las flechas del teclado saltan filas
+  ocultas y la barra de estado calcula sobre las visibles. Para mover con Cortar, quitá antes el filtro.
+- **Datos → Volver a aplicar filtro** actualiza el resultado después de editar datos.
+- **Datos → Validación de datos…**: listas literales (`Sí,No`) o desde rangos (`=$A$1:$A$5`), límites,
+  mensajes y errores que detienen o piden confirmación. Se valida al confirmar la edición (también desde
+  la barra de fórmulas y con Ctrl+Enter). Pegar/rellenar y borrar con Supr no verifican las reglas.
+- Para mostrar columnas o filas ocultas, seleccioná un rango que las incluya (también podés escribir
+  `A:C` o `1:10` en el cuadro de nombres) y usá **Datos → Mostrar…**.
+- `.xlsx` conserva validaciones, criterios básicos de filtros y filas/columnas ocultas. El autoguardado
+  del navegador conserva todas estas opciones. `.ods` y `.csv` no conservan filtros ni validaciones.
 
 ## Desarrollo
 
@@ -87,14 +106,15 @@ actualiza al aceptar.
 la versión está fijada en `3.5.0`; no la actualices a 4.x sin una licencia comercial.
 
 Otras dependencias: ExcelJS (MIT), SheetJS Community Edition (Apache 2.0), React (MIT), idb (ISC),
-vite-plugin-pwa (MIT).
+vite-plugin-pwa (MIT), JSZip (MIT) y fast-xml-parser (MIT).
 
 ## Límites conocidos y próximos pasos
 
 - En **.ods** se guardan datos, fórmulas, formatos de número, combinaciones y tamaños; colores, fuentes y bordes
   por ahora se conservan solo en .xlsx.
 - **.csv** guarda solo la hoja activa.
-- No hay todavía gráficos, tablas dinámicas, ordenar/filtrar, validación de datos, comentarios, macros ni
-  colaboración en tiempo real (fases 5 a 7 del plan).
+- No hay todavía gráficos, tablas dinámicas, comentarios, macros ni colaboración en tiempo real (fases 6 y 7).
+- Ordenar y quitar duplicados requieren datos sin celdas combinadas en el área que se mueve. Los filtros
+  avanzados de Excel (por color, iconos, grupos de fecha o criterios personalizados múltiples) no están soportados.
 - Nombres de función en inglés; la traducción al castellano (SUMA, SI, BUSCARV) y la coma decimal quedan como
   opción a futuro.

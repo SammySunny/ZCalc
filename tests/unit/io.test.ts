@@ -37,6 +37,60 @@ function sample(): Workbook {
 }
 
 describe('xlsx', () => {
+  it('ExcelJS también reconoce las validaciones exportadas (comprobación independiente)', async () => {
+    const {default: ExcelJS}=await import('exceljs');
+    const wb=Workbook.empty();
+    wb.setValidation({id:'n',range:{r1:0,c1:0,r2:2,c2:0},type:'whole',operator:'between',value1:'1',value2:'10',allowBlank:true,showDropdown:false,errorStyle:'stop'});
+    const xl=new ExcelJS.Workbook();
+    await xl.xlsx.load(await exportXlsx(wb));
+    expect(xl.worksheets[0].getCell('A2').dataValidation).toMatchObject({type:'whole',formulae:[1,10],allowBlank:true});
+  });
+  it('validaciones de columna completa mantienen fórmulas sin expandirse a un millón de celdas', async () => {
+    const wb=Workbook.empty();
+    wb.setValidation({id:'n',range:{r1:0,c1:0,r2:1048575,c2:0},type:'whole',operator:'greaterThan',value1:'=$C$1',allowBlank:false,showDropdown:false,errorStyle:'stop'});
+    wb.setValidation({id:'d',range:{r1:0,c1:1,r2:5,c2:1},type:'date',operator:'greaterThan',value1:'=TODAY()',allowBlank:true,showDropdown:false,errorStyle:'warning'});
+    const back=Workbook.fromData(await importXlsx(await exportXlsx(wb)));
+    expect(back.meta.validations).toHaveLength(2);
+    expect(back.validationAt(999999,0)).toMatchObject({value1:'=$C$1',allowBlank:false,showDropdown:false});
+    expect(back.validationAt(2,1)).toMatchObject({value1:'=TODAY()'});
+  });
+  it('mantiene filtros numéricos con formato y condiciones de texto con caracteres especiales', async () => {
+    const wb = Workbook.empty();
+    wb.paste('Nombre\tMonto\nA&B\t1500.5\nZeta\t30\nA&B\t1500.5');
+    wb.selectRange({r1:1,c1:1,r2:3,c2:1});
+    wb.setNumFmt('#,##0.00');
+    wb.selectCell(0,0);
+    wb.toggleFilter();
+    wb.setFilterCriterion(1,{values:['1,500.50']});
+    wb.setFilterCriterion(0,{condition:{op:'contains',value1:'&'}});
+    const copy = Workbook.fromData(await importXlsx(await exportXlsx(wb)));
+    expect(copy.meta.filter?.criteria).toEqual(wb.meta.filter?.criteria);
+    copy.reapplyFilter();
+    expect([...copy.meta.filter!.hidden]).toEqual([2]);
+  });
+  it('conserva filas ocultas, autofiltro y validaciones de lista, números y fechas', async () => {
+    const wb = sample();
+    wb.setActiveSheet(0);
+    wb.selectRange({ r1: 0, c1: 0, r2: 4, c2: 1 });
+    wb.toggleFilter();
+    wb.setFilterCriterion(0, {values:['Café']});
+    wb.setHidden('col', 2, 2, true);
+    wb.setHidden('row', 10, 10, true);
+    wb.setValidation({id:'l', range:{r1:12,c1:0,r2:15,c2:0},type:'list',list:'Sí,No',allowBlank:true,showDropdown:true,errorStyle:'stop'});
+    wb.setValidation({id:'n', range:{r1:12,c1:1,r2:15,c2:1},type:'whole',operator:'between',value1:'1',value2:'10',allowBlank:true,showDropdown:false,errorStyle:'warning'});
+    wb.setValidation({id:'d', range:{r1:12,c1:2,r2:15,c2:2},type:'date',operator:'greaterThanOrEqual',value1:'01/01/2026',allowBlank:true,showDropdown:false,errorStyle:'stop'});
+    const back = Workbook.fromData(await importXlsx(await exportXlsx(wb)));
+    expect(back.meta.filter?.range).toEqual(wb.meta.filter?.range);
+    expect([...back.meta.filter!.hidden]).toEqual([...wb.meta.filter!.hidden]);
+    expect(back.meta.filter!.criteria).toEqual(wb.meta.filter!.criteria);
+    expect([...back.meta.hiddenRows]).toContain(10);
+    expect([...back.meta.hiddenCols]).toEqual([2]);
+    expect(back.validationAt(13,0)).toMatchObject({type:'list',list:'Sí,No'});
+    expect(back.validationAt(13,1)).toMatchObject({type:'whole',value1:'1',value2:'10',errorStyle:'warning'});
+    expect(back.validationAt(13,2)).toMatchObject({type:'date',value1:'01/01/2026'});
+    back.reapplyFilter();
+    expect([...back.meta.filter!.hidden]).toEqual([...wb.meta.filter!.hidden]);
+  });
   it('ida y vuelta conserva datos, fórmulas y formato', async () => {
     const wb = sample();
     const buf = await exportXlsx(wb);
