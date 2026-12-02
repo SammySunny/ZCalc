@@ -28,6 +28,8 @@ import { SheetTabs } from './ui/SheetTabs';
 import { StatusBar } from './ui/StatusBar';
 import { Toolbar } from './ui/Toolbar';
 import { applyTheme, GRID_THEMES, loadTheme, type ThemeName } from './ui/theme';
+import { isStandalone } from './ui/install';
+import { InstallDialog } from './ui/InstallDialog';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -44,6 +46,7 @@ type DialogState =
   | { kind: 'find' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }
+  | { kind: 'install' }
   | { kind: 'sort' | 'validation' | 'duplicates' }
   | { kind: 'filter'; col: number }
   | { kind: 'invalid'; error: ValidationError }
@@ -68,6 +71,7 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [saveState, setSaveState] = useState('');
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [installed, setInstalled] = useState(isStandalone);
   const [dragOver, setDragOver] = useState(false);
   const [theme, setTheme] = useState<ThemeName>(loadTheme);
   const gridRef = useRef<GridHandle>(null);
@@ -239,13 +243,18 @@ export default function App() {
     };
     const onInstalled = () => {
       setInstallEvt(null);
+      setInstalled(true);
       notify('ZCalc quedó instalada como aplicación.');
     };
     window.addEventListener('beforeinstallprompt', onPrompt);
     window.addEventListener('appinstalled', onInstalled);
+    const modes = [window.matchMedia('(display-mode: standalone)'), window.matchMedia('(display-mode: window-controls-overlay)')];
+    const onModeChange = () => setInstalled(isStandalone());
+    modes.forEach(mode => mode.addEventListener('change', onModeChange));
     return () => {
       window.removeEventListener('beforeinstallprompt', onPrompt);
       window.removeEventListener('appinstalled', onInstalled);
+      modes.forEach(mode => mode.removeEventListener('change', onModeChange));
     };
   }, [notify]);
 
@@ -614,9 +623,14 @@ export default function App() {
           break;
         case 'install':
           if (installEvt) {
-            void installEvt.prompt();
+            const event = installEvt;
             setInstallEvt(null);
-          }
+            setDialog(null);
+            void event.prompt().catch(() => {
+              notify('No se pudo abrir el instalador del navegador. Podés seguir los pasos indicados.', 'error');
+              setDialog({ kind: 'install' });
+            });
+          } else setDialog({ kind: 'install' });
           break;
         case 'bold':
         case 'italic':
@@ -726,7 +740,7 @@ export default function App() {
         sep,
         { label: 'Imprimir / Exportar PDF (hoja activa)…', shortcut: 'Ctrl+P', onSelect: () => run('print') },
         { label: 'Imprimir / Exportar PDF (todas las hojas)…', onSelect: () => run('printAll') },
-        ...(installEvt ? [sep, { label: 'Instalar ZCalc como aplicación', onSelect: () => run('install') }] : []),
+        ...(!installed ? [sep, { label: 'Instalar ZCalc como aplicación', onSelect: () => run('install') }] : []),
       ],
     },
     {
@@ -913,7 +927,7 @@ export default function App() {
       onDrop={(e) => void onDrop(e)}
     >
       <MenuBar menus={menus} title={doc.title} dirty={dirty} dark={theme === 'dark'} onToggleDark={toggleTheme} />
-      <Toolbar wb={wb} run={run} act={act} canInstall={!!installEvt} />
+      <Toolbar wb={wb} run={run} act={act} showInstall={!installed} />
       <FormulaBar wb={wb} onDone={() => gridRef.current?.focus()} onError={(m) => notify(m, 'error')}
         onInvalid={(error) => setDialog({kind:'invalid', error})} />
       <Grid
@@ -956,6 +970,7 @@ export default function App() {
       {dialog?.kind === 'find' && <FindDialog wb={wb} act={act} onClose={closeDialog} />}
       {dialog?.kind === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
       {dialog?.kind === 'about' && <AboutDialog onClose={closeDialog} />}
+      {dialog?.kind === 'install' && <InstallDialog onClose={closeDialog} canPrompt={!!installEvt} onInstall={() => run('install')} />}
       {dialog?.kind === 'sort' && <SortDialog wb={wb} onClose={closeDialog} />}
       {dialog?.kind === 'filter' && wb.meta.filter && <FilterDialog key={`${wb.meta.hfId}-${dialog.col}`} wb={wb} col={dialog.col} onClose={closeDialog} />}
       {dialog?.kind === 'validation' && <ValidationDialog wb={wb} onClose={closeDialog} />}

@@ -32,10 +32,10 @@ interface Props {
   run: (cmd: string) => void;
   /** Ejecuta una acción sobre el libro confirmando antes la edición en curso. */
   act: (fn: () => void) => void;
-  canInstall: boolean;
+  showInstall: boolean;
 }
 
-export function Toolbar({ wb, run, act, canInstall }: Props) {
+export function Toolbar({ wb, run, act, showInstall }: Props) {
   const { row, col } = wb.selection.active;
   const st = wb.styleAt(row, col);
   const font = st.fontFamily ?? DEFAULT_FONT;
@@ -211,7 +211,7 @@ export function Toolbar({ wb, run, act, canInstall }: Props) {
           { label: 'Movilizar paneles', onSelect: () => run('unfreeze'), disabled: !wb.meta.freeze.rows && !wb.meta.freeze.cols },
         ]}
       />
-      {canInstall && (
+      {showInstall && (
         <>
           <span className="tb-sep" />
           {btn('Instalar ZCalc como aplicación', <>{Icons.install}<span className="tb-text">Instalar</span></>, () => run('install'))}

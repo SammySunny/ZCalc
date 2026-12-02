@@ -1006,6 +1006,9 @@ kbd {
 .filter-values label { display: block; padding: 4px; }
 .modal-body > label:not(.field) { display: block; margin: 8px 0; }
 input[type='checkbox'] { accent-color: var(--accent); }
+.install-steps { padding-left: 22px; }
+.install-steps li { margin: 10px 0; line-height: 1.5; }
+.modal a { color: var(--accent); }
 .grid-filter, .cell-validation-list {
   position: absolute; z-index: 6; padding: 0;
   border: 1px solid var(--border); border-radius: 3px;

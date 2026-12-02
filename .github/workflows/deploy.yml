@@ -27,11 +27,12 @@ jobs:
         run: |
           npm run typecheck
           npm test
-      - name: Pruebas de punta a punta (Chromium)
+      - name: Pruebas de punta a punta (Chromium y Firefox)
         run: |
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium firefox
           npm run build
           PW_CHANNEL=chromium npm run test:e2e
+          npm run test:firefox
 
   build:
     needs: test

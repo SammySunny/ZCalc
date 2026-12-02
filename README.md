@@ -25,17 +25,29 @@ Excel y LibreOffice Calc.
 
 ## Usar
 
-Abrí **https://sammysunny.github.io/ZCalc/** en **Chrome** o **Edge**.
+Abrí **https://sammysunny.github.io/ZCalc/** en **Firefox**, **Chrome** o **Edge**.
 
-**Instalar como aplicación** (Windows y Linux): botón **Instalar** de la barra de herramientas, menú
-*Archivo → Instalar ZCalc*, o el ícono de instalación en la barra de direcciones. Una vez instalada:
+**Instalar como aplicación:** botón **Instalar** de la barra de herramientas o menú
+*Archivo → Instalar ZCalc como aplicación*. Si el navegador permite mostrar su instalador desde la página,
+se abre directamente; de lo contrario, aparece una guía adaptada al dispositivo.
 
 - abre en su propia ventana y funciona **sin conexión**;
 - en Chrome/Edge se puede usar *Abrir con → ZCalc* sobre archivos .xlsx, .ods y .csv;
 - *Guardar* (Ctrl+S) escribe directamente en el archivo abierto.
 
-Firefox puede usar la aplicación como página web, pero no la instala como PWA. En navegadores sin acceso al
-sistema de archivos, *Guardar* descarga el archivo.
+- **Chrome / Edge / Chromium:** instalación desde su icono o menú de aplicaciones.
+- **Firefox en Windows:** botón de aplicaciones web en la barra de direcciones (Firefox 143+, o 150+
+  para la versión de Microsoft Store). No utiliza `beforeinstallprompt`; la página solo puede indicar los pasos.
+- **Firefox en Android:** menú ⋮ → Instalar / Añadir a pantalla de inicio (según la versión).
+- **Firefox en Linux/macOS:** si la versión no ofrece instalación nativa, se puede seguir en una pestaña,
+  instalar desde otro navegador o usar opcionalmente [PWAsForFirefox](https://addons.mozilla.org/firefox/addon/pwas-for-firefox/).
+  Esta alternativa de terceros requiere una extensión **y un componente local**; ZCalc no los instala.
+- **iPhone/iPad:** Compartir → Añadir a pantalla de inicio; si no aparece, abrir el enlace en Safari.
+
+La disponibilidad de instalación depende del navegador y del sistema. La página no puede forzarla.
+En navegadores sin acceso directo al sistema de archivos, *Guardar* descarga el archivo.
+Los documentos del autoguardado pertenecen al navegador y perfil usados: guardá tus archivos para trasladarlos
+a otro navegador.
 
 Los documentos se guardan solo en el dispositivo: nada se envía a ningún servidor.
 
@@ -81,6 +93,8 @@ npm run dev          # servidor de desarrollo en http://localhost:5173
 npm test             # pruebas unitarias (motor, archivos, formato)
 npm run build        # compilación de producción en dist/
 npm run test:e2e     # pruebas de punta a punta con Google Chrome (usa dist/)
+npx playwright install firefox
+npm run test:firefox # instalación guiada, archivos, offline y fuentes en Firefox real
 VISUAL=1 npx playwright test tests/e2e/visual.spec.ts   # capturas y medición de rendimiento
 ```
 
