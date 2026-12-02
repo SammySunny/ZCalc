@@ -1,7 +1,7 @@
 {
   "name": "zcalc",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Hoja de cálculo web instalable (PWA), compatible con xlsx, ods y csv",
   "license": "GPL-3.0-only",
   "type": "module",

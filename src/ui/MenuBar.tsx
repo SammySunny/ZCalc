@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { MenuList, useDismiss, type MenuItem } from './Menu';
+import { useEffect, useRef, useState } from 'react';
+import { MenuList, Modal, useDismiss, type MenuItem } from './Menu';
+import { Icons } from './icons';
 
 export interface TopMenu {
   label: string;
@@ -12,15 +13,38 @@ interface Props {
   dirty: boolean;
   dark: boolean;
   onToggleDark: () => void;
+  showInstall: boolean;
+  onInstall: () => void;
 }
 
-export function MenuBar({ menus, title, dirty, dark, onToggleDark }: Props) {
+function MobileMenuItems({ items, onClose }: { items: MenuItem[]; onClose: () => void }) {
+  return <div className="mobile-menu-items">{items.map((item,i) => item.separator
+    ? <hr key={i} />
+    : item.submenu ? <details key={i}>
+      <summary>{item.label}</summary>
+      <MobileMenuItems items={item.submenu} onClose={onClose} />
+    </details> : <button key={i} type="button" disabled={item.disabled} onClick={() => {
+      onClose();
+      item.onSelect?.();
+    }}>
+      <span>{item.checked ? '✓ ' : ''}{item.label}</span>
+    </button>)}</div>;
+}
+
+export function MenuBar({ menus, title, dirty, dark, onToggleDark, showInstall, onInstall }: Props) {
   const [open, setOpen] = useState<number | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const barRef = useRef<HTMLDivElement>(null);
   const refs = useRef([barRef]).current;
   const close = () => setOpen(null);
   useDismiss(open !== null, close, refs);
+  useEffect(() => {
+    const media=window.matchMedia('(max-width: 760px)');
+    const onChange=() => { setOpen(null); setMobileOpen(false); };
+    media.addEventListener('change',onChange);
+    return () => media.removeEventListener('change',onChange);
+  },[]);
 
   const show = (i: number, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
@@ -30,6 +54,12 @@ export function MenuBar({ menus, title, dirty, dark, onToggleDark }: Props) {
 
   return (
     <div className="menu-bar" ref={barRef}>
+      <button type="button" className="mobile-menu-toggle" aria-label="Abrir menú principal"
+        aria-haspopup="dialog" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}>
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      </button>
       <span className="app-logo" aria-hidden="true">
         <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width="20" height="20" />
       </span>
@@ -61,6 +91,7 @@ export function MenuBar({ menus, title, dirty, dark, onToggleDark }: Props) {
         type="button"
         role="switch"
         aria-checked={dark}
+        aria-label="Modo oscuro"
         className="theme-toggle"
         title={dark ? 'Desactivar modo oscuro' : 'Activar modo oscuro'}
         data-testid="theme-toggle"
@@ -70,9 +101,21 @@ export function MenuBar({ menus, title, dirty, dark, onToggleDark }: Props) {
         <span className="track" aria-hidden="true">
           <span className="knob" />
         </span>
-        Modo oscuro
+        <span className="theme-toggle-label">Modo oscuro</span>
       </button>
+      {showInstall && <button type="button" className="mobile-install-button"
+        aria-label="Instalar ZCalc como aplicación" onClick={onInstall}>
+        {Icons.install}<span>Instalar</span>
+      </button>}
       {open !== null && <MenuList items={menus[open].items} x={pos.x} y={pos.y} onClose={close} />}
+      {mobileOpen && <Modal title="Menú de ZCalc" onClose={() => setMobileOpen(false)}>
+        <nav className="mobile-menu-nav" aria-label="Acciones de ZCalc">
+          {menus.map(menu => <details key={menu.label}>
+            <summary>{menu.label}</summary>
+            <MobileMenuItems items={menu.items} onClose={() => setMobileOpen(false)} />
+          </details>)}
+        </nav>
+      </Modal>}
     </div>
   );
 }

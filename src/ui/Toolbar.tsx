@@ -4,6 +4,7 @@ import type { BorderPreset, Workbook } from '../engine/workbook';
 import { Icons } from './icons';
 import { ColorPalette, Dropdown, type MenuItem } from './Menu';
 import { BUNDLED_FONTS, fontLabel, fontStack } from './fonts';
+import { useState } from 'react';
 
 export const FONTS = [
   'Arial',
@@ -36,6 +37,7 @@ interface Props {
 }
 
 export function Toolbar({ wb, run, act, showInstall }: Props) {
+  const [expanded,setExpanded] = useState(false);
   const { row, col } = wb.selection.active;
   const st = wb.styleAt(row, col);
   const font = st.fontFamily ?? DEFAULT_FONT;
@@ -79,7 +81,19 @@ export function Toolbar({ wb, run, act, showInstall }: Props) {
   );
 
   return (
-    <div className="toolbar" role="toolbar" aria-label="Formato">
+    <>
+    <div className="mobile-quick-tools" role="toolbar" aria-label="Acciones rápidas">
+      {btn('Deshacer (Ctrl+Z)', Icons.undo, () => run('undo'), false, undefined, !wb.canUndo)}
+      {btn('Rehacer (Ctrl+Y)', Icons.redo, () => run('redo'), false, undefined, !wb.canRedo)}
+      {btn('Guardar (Ctrl+S)', Icons.save, () => run('save'))}
+      <button type="button" className={`mobile-format-toggle${expanded ? ' pressed' : ''}`}
+        aria-label="Herramientas de formato"
+        aria-expanded={expanded} aria-controls="format-toolbar"
+        onMouseDown={e => e.preventDefault()} onClick={() => setExpanded(v => !v)}>
+        <b>Aa</b> Formato {expanded ? '▴' : '▾'}
+      </button>
+    </div>
+    <div id="format-toolbar" className={`toolbar${expanded ? ' mobile-expanded' : ''}`} role="toolbar" aria-label="Formato">
       {btn('Deshacer (Ctrl+Z)', Icons.undo, () => run('undo'), false, 'undo', !wb.canUndo)}
       {btn('Rehacer (Ctrl+Y)', Icons.redo, () => run('redo'), false, 'redo', !wb.canRedo)}
       {btn('Guardar (Ctrl+S)', Icons.save, () => run('save'))}
@@ -212,11 +226,12 @@ export function Toolbar({ wb, run, act, showInstall }: Props) {
         ]}
       />
       {showInstall && (
-        <>
+        <span className="toolbar-install">
           <span className="tb-sep" />
           {btn('Instalar ZCalc como aplicación', <>{Icons.install}<span className="tb-text">Instalar</span></>, () => run('install'))}
-        </>
+        </span>
       )}
     </div>
+    </>
   );
 }

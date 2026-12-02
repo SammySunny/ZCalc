@@ -30,6 +30,7 @@ import { Toolbar } from './ui/Toolbar';
 import { applyTheme, GRID_THEMES, loadTheme, type ThemeName } from './ui/theme';
 import { isStandalone } from './ui/install';
 import { InstallDialog } from './ui/InstallDialog';
+import { InstallNotice } from './ui/InstallNotice';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -926,8 +927,10 @@ export default function App() {
       }}
       onDrop={(e) => void onDrop(e)}
     >
-      <MenuBar menus={menus} title={doc.title} dirty={dirty} dark={theme === 'dark'} onToggleDark={toggleTheme} />
+      <MenuBar menus={menus} title={doc.title} dirty={dirty} dark={theme === 'dark'} onToggleDark={toggleTheme}
+        showInstall={!installed} onInstall={() => run('install')} />
       <Toolbar wb={wb} run={run} act={act} showInstall={!installed} />
+      {!installed && <InstallNotice onInstall={() => run('install')} />}
       <FormulaBar wb={wb} onDone={() => gridRef.current?.focus()} onError={(m) => notify(m, 'error')}
         onInvalid={(error) => setDialog({kind:'invalid', error})} />
       <Grid

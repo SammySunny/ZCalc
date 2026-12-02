@@ -51,6 +51,17 @@ a otro navegador.
 
 Los documentos se guardan solo en el dispositivo: nada se envía a ningún servidor.
 
+### En celulares
+
+La cabecera se adapta a pantallas de hasta 760 px: el botón **☰** abre los menús y sus subopciones
+mediante toques, sin depender del mouse. La fila de acciones rápidas permite deshacer, rehacer y guardar;
+**Formato** despliega u oculta las herramientas completas para dejar más espacio a la hoja.
+
+**Instalar** queda visible en la cabecera mientras no se esté usando la app en ventana independiente.
+Además aparece un aviso pequeño, no modal, que abre la instalación o sus instrucciones según el navegador.
+Al cerrarlo se oculta durante siete días; el botón de la cabecera sigue disponible.
+En horizontal con poca altura se omite ese aviso para no tapar la hoja.
+
 ### Fórmulas
 
 Los nombres de función van en inglés (como se guardan en los .xlsx): `=SUM(A1:A10)`, `=IF(B2>0,"Sí","No")`.
