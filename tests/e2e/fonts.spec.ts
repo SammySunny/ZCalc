@@ -72,6 +72,7 @@ test('la impresión espera las fuentes e incluye la alternativa de la celda',asy
     observer.observe(document.body,{childList:true});
   });
   await page.keyboard.press('Control+p');
+  await page.getByRole('button',{name:'Imprimir / Guardar PDF',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).__printedFont)).toMatchObject({
     stack:expect.stringMatching(/Cambria.*Caladea/),loaded:true,
   });

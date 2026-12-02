@@ -8,7 +8,8 @@ import { DuplicatesDialog, FilterDialog, SortDialog, ValidationAlert, Validation
 import { Grid, type GridHandle, type GridMenuRequest } from './grid/Grid';
 import { SAVE_FORMATS, formatFromName, readWorkbookFile, writeWorkbookFile, type SaveFormat } from './io/formats';
 import { baseName, downloadFile, hasFileSystemAccess, openFileDialog, readHandle, saveAsDialog, writeHandle, ensurePermission } from './io/files';
-import { printWorkbook } from './io/print';
+import {ChartsDialog,PivotDialog} from './ui/AnalyticsDialogs';
+import {PrintDialog} from './ui/PrintDialog';
 import { deleteDoc, listDocs, loadDoc, newDocId, pruneDocs, saveDoc, type DocMeta } from './storage/db';
 import {
   AboutDialog,
@@ -52,6 +53,9 @@ type DialogState =
   | { kind: 'invalid'; error: ValidationError }
   | { kind: 'discard'; answer: (discard: boolean) => void }
   | { kind: 'sharedFiles' }
+  | { kind: 'charts'; create: boolean }
+  | { kind: 'pivot' }
+  | { kind: 'print'; all: boolean }
   | null;
 
 interface Toast {
@@ -161,6 +165,7 @@ export default function App() {
         const meta: DocMeta = { id: newDocId(), title: baseName(name), updatedAt: Date.now(), handle: fmt ? handle : undefined, format: fmt ?? undefined };
         const opened=await switchTo(next, meta, 0, true);
         if(!opened) return false;
+        for(const warning of data.warnings ?? []) notify(warning);
         if (!fmt) notify('Archivo importado. Al guardar se creará un archivo nuevo (.xlsx, .ods o .csv).');
         return true;
       } catch (e) {
@@ -279,6 +284,8 @@ export default function App() {
       const w = wbRef.current!;
       if (format === 'csv' && w.sheets.length > 1) notify(`El CSV contiene solo la hoja activa ("${w.meta.name}").`);
       if (format === 'ods') notify('En .ods se guardan datos, fórmulas, formatos de número, combinaciones y tamaños. Colores, fuentes y bordes se conservan solo en .xlsx.');
+      if(format!=='xlsx' && w.sheets.some(s=>s.charts.length || s.pivot))
+        notify('Los gráficos y la configuración de tablas dinámicas se conservan solo en .xlsx. En otros formatos se guardan las celdas de resultados.');
     },
     [notify],
   );
@@ -432,7 +439,19 @@ export default function App() {
           break;
         case 'print':
         case 'printAll':
-          act(() => printWorkbook(w, { allSheets: cmd === 'printAll', grid: true, title: docRef.current?.title ?? 'ZCalc' }));
+          act(() => setDialog({kind:'print',all:cmd==='printAll'}));
+          break;
+        case 'chart':
+        case 'charts':
+          act(()=>setDialog({kind:'charts',create:cmd==='chart'}));
+          break;
+        case 'pivot':
+          act(()=>setDialog({kind:'pivot'}));
+          break;
+        case 'refreshPivot':
+          setDialog({kind:'confirm',title:'Actualizar tabla dinámica',
+            message:'Se reemplazarán las celdas y el formato de esta hoja de resumen con los datos actuales del origen. Podés deshacerlo.',
+            confirmLabel:'Actualizar resumen',onConfirm:()=>act(()=>{w.refreshPivot();notify('Tabla dinámica actualizada.');})});
           break;
         case 'undo':
           act(() => w.undo());
@@ -686,6 +705,8 @@ export default function App() {
     (e: KeyboardEvent | React.KeyboardEvent): boolean => {
       const ctrl = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
+      if(!ctrl && !e.altKey && e.key==='F11') {run(e.shiftKey?'insertSheet':'charts');return true;}
+      if(!ctrl && e.altKey && e.key==='F1') {run('chart');return true;}
       if (e.altKey && !ctrl && (e.key === '=' || e.code === 'Equal')) {
         run('autoSum');
         return true;
@@ -705,6 +726,7 @@ export default function App() {
         i: 'italic',
         u: 'underline',
         '5': 'strike',
+        '1': 'customFormat',
         pagedown: 'nextSheet',
         pageup: 'prevSheet',
       };
@@ -827,6 +849,10 @@ export default function App() {
         { label: 'Hoja nueva', onSelect: () => run('insertSheet') },
         { label: 'Autosuma', shortcut: 'Alt+=', onSelect: () => run('autoSum') },
         { label: 'Nombre definido…', onSelect: () => run('names') },
+        sep,
+        { label: 'Gráfico…', shortcut:'Alt+F1', onSelect:()=>run('chart') },
+        { label: 'Ver gráficos de la hoja…', shortcut:'F11', onSelect:()=>run('charts') },
+        { label: 'Tabla dinámica…', onSelect:()=>run('pivot') },
       ],
     },
     {
@@ -855,6 +881,9 @@ export default function App() {
     {
       label: 'Datos',
       items: [
+        {label:wb.meta.pivot?'Editar tabla dinámica…':'Crear tabla dinámica…',onSelect:()=>run('pivot')},
+        {label:'Actualizar tabla dinámica',disabled:!wb.meta.pivot,onSelect:()=>run('refreshPivot')},
+        sep,
         { label: 'Ordenar…', onSelect: () => run('sort') },
         { label: 'Filtro', checked: !!wb.meta.filter, onSelect: () => run('filter') },
         { label: 'Borrar filtros', disabled: !wb.meta.filter, onSelect: () => run('clearFilters') },
@@ -1023,6 +1052,9 @@ export default function App() {
       {dialog?.kind === 'find' && <FindDialog wb={wb} act={act} onClose={closeDialog} />}
       {dialog?.kind === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
       {dialog?.kind === 'about' && <AboutDialog onClose={closeDialog} />}
+      {dialog?.kind==='charts' && <ChartsDialog wb={wb} create={dialog.create} onClose={closeDialog} />}
+      {dialog?.kind==='pivot' && <PivotDialog wb={wb} onClose={closeDialog} />}
+      {dialog?.kind==='print' && <PrintDialog wb={wb} title={doc.title} allSheets={dialog.all} onClose={closeDialog} />}
       {dialog?.kind === 'install' && <InstallDialog onClose={closeDialog} canPrompt={!!installEvt} onInstall={() => run('install')} />}
       {dialog?.kind === 'sort' && <SortDialog wb={wb} onClose={closeDialog} />}
       {dialog?.kind === 'filter' && wb.meta.filter && <FilterDialog key={`${wb.meta.hfId}-${dialog.col}`} wb={wb} col={dialog.col} onClose={closeDialog} />}

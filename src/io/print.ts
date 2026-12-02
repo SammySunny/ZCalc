@@ -1,8 +1,11 @@
 import { CondEvaluator } from '../engine/condformat';
 import { isRowHidden, mergeAt } from '../engine/sheetMeta';
-import { DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, DEFAULT_ROW_HEIGHT, type BorderSide } from '../engine/types';
+import { DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, DEFAULT_ROW_HEIGHT, type BorderSide,type PrintSettings } from '../engine/types';
 import type { Workbook } from '../engine/workbook';
 import { fontStack } from '../ui/fonts';
+import {chartData} from '../engine/analytics';
+import {chartSvg} from '../ui/chartSvg';
+import {intersect} from '../engine/address';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -13,24 +16,45 @@ function borderCss(b: BorderSide | undefined): string | undefined {
   return `${w}px ${style} ${b.color}`;
 }
 
-function sheetHtml(wb: Workbook, index: number, grid: boolean): string {
+export type PrintOptions = {allSheets:boolean;grid:boolean;title:string} & Partial<PrintSettings>;
+
+function sheetHtml(wb: Workbook, index: number, opts:PrintOptions): string {
   const meta = wb.sheets[index];
+  const settings={...meta.print,...opts};
   const { rows, cols } = wb.usedSize(index);
-  if (rows === 0 || cols === 0) return `<h2>${esc(meta.name)}</h2><p class="empty">(hoja vacía)</p>`;
+  const charts=settings.charts?meta.charts.map(chart=>{
+    try {return `<figure>${chartSvg(chart,chartData(wb,chart,index))}</figure>`;}
+    catch(e){return `<p>${esc(`Gráfico ${chart.title}: ${(e as Error).message}`)}</p>`;}
+  }).join(''):'';
+  if (rows === 0 || cols === 0) return `<h2>${esc(meta.name)}</h2><p class="empty">(hoja vacía)</p>${charts}`;
+  const area=intersect(settings.area ?? {r1:0,c1:0,r2:rows-1,c2:cols-1},{r1:0,c1:0,r2:rows-1,c2:cols-1});
+  if(!area) return `<h2>${esc(meta.name)}</h2><p>(área vacía)</p>${charts}`;
+  if((area.r2-area.r1+1)*(area.c2-area.c1+1)>200000) throw new Error('El área de impresión excede 200.000 celdas. Seleccioná un área menor.');
   const cond = new CondEvaluator(wb);
-  const colgroup = Array.from({ length: cols }, (_, c) => meta.hiddenCols.has(c) ? '' : `<col style="width:${meta.colWidths.get(c) ?? DEFAULT_COL_WIDTH}px">`).join('');
+  let totalWidth=0;
+  const colgroup = Array.from({ length: area.c2-area.c1+1 }, (_, i) => {
+    const c=area.c1+i;
+    if(meta.hiddenCols.has(c)) return '';
+    const w=meta.colWidths.get(c) ?? DEFAULT_COL_WIDTH;totalWidth+=w;
+    return `<col style="width:${w}px">`;
+  }).join('');
   const body: string[] = [];
-  for (let r = 0; r < rows; r++) {
+  let header='';
+  for (let r = area.r1; r <= area.r2; r++) {
     if (isRowHidden(meta,r)) continue;
     const tds: string[] = [];
-    for (let c = 0; c < cols; c++) {
+    for (let c = area.c1; c <= area.c2; c++) {
       if (meta.hiddenCols.has(c)) continue;
       const m = mergeAt(meta, r, c);
-      if (m && (m.r1 !== r || m.c1 !== c)) continue;
-      const span = m ? ` rowspan="${m.r2 - m.r1 + 1}" colspan="${m.c2 - m.c1 + 1}"` : '';
-      const d = wb.getDisplay(r, c, index);
-      const s = wb.styleAt(r, c, index);
-      const cs = d.kind !== 'empty' ? cond.styleFor(index, r, c, wb.getValue(r, c, index), d.text) : null;
+      const clipped=m?intersect(m,area):null;
+      const mergeRows=clipped?Array.from({length:clipped.r2-clipped.r1+1},(_,i)=>clipped.r1+i).filter(row=>!isRowHidden(meta,row)):[];
+      const mergeCols=clipped?Array.from({length:clipped.c2-clipped.c1+1},(_,i)=>clipped.c1+i).filter(col=>!meta.hiddenCols.has(col)):[];
+      if(clipped && (mergeRows[0]!==r || mergeCols[0]!==c)) continue;
+      const span = clipped ? ` rowspan="${mergeRows.length}" colspan="${mergeCols.length}"` : '';
+      const sr=m?.r1 ?? r,sc=m?.c1 ?? c;
+      const d = wb.getDisplay(sr, sc, index);
+      const s = wb.styleAt(sr, sc, index);
+      const cs = d.kind !== 'empty' ? cond.styleFor(index, sr, sc, wb.getValue(sr, sc, index), d.text) : null;
       const css: string[] = [];
       if (s.fontFamily) css.push(`font-family:${fontStack(s.fontFamily)}`);
       if (s.fontSize) css.push(`font-size:${s.fontSize}pt`);
@@ -52,14 +76,18 @@ function sheetHtml(wb: Workbook, index: number, grid: boolean): string {
       }
       tds.push(`<td${span} style="${esc(css.join(';')).replace(/"/g,'&quot;')}">${esc(d.text)}</td>`);
     }
-    body.push(`<tr style="height:${meta.rowHeights.get(r) ?? DEFAULT_ROW_HEIGHT}px">${tds.join('')}</tr>`);
+    const row=`<tr style="height:${meta.rowHeights.get(r) ?? DEFAULT_ROW_HEIGHT}px">${tds.join('')}</tr>`;
+    if(settings.repeatHeader && r===area.r1 && !meta.merges.some(m=>m.r1<=r && m.r2>r)) header=`<thead>${row}</thead>`;
+    else body.push(row);
   }
-  return `<h2>${esc(meta.name)}</h2><table class="${grid && meta.showGrid ? 'grid' : ''}"><colgroup>${colgroup}</colgroup><tbody>${body.join('')}</tbody></table>`;
+  const paperW=settings.paper==='Letter'?(settings.orientation==='landscape'?279.4:215.9):(settings.orientation==='landscape'?297:210);
+  const scale=settings.fitWidth?Math.min(1,((paperW-24)*96/25.4)/Math.max(1,totalWidth)):1;
+  return `<h2>${esc(meta.name)}</h2><table style="zoom:${scale}" class="${settings.grid ? 'grid' : ''}"><colgroup>${colgroup}</colgroup>${header}<tbody>${body.join('')}</tbody></table>${charts}`;
 }
 
-export function buildPrintHtml(wb: Workbook, opts: { allSheets: boolean; grid: boolean; title: string }): string {
+export function buildPrintHtml(wb: Workbook, opts:PrintOptions): string {
   const indexes = opts.allSheets ? wb.sheets.map((_, i) => i) : [wb.active];
-  const sections = indexes.map((i) => `<section>${sheetHtml(wb, i, opts.grid)}</section>`).join('');
+  const sections = indexes.map((i) => `<section>${sheetHtml(wb, i, opts)}</section>`).join('');
   const faces: string[]=[];
   if(typeof document!=='undefined') {
     for(const sheet of Array.from(document.styleSheets)) {
@@ -70,12 +98,15 @@ export function buildPrintHtml(wb: Workbook, opts: { allSheets: boolean; grid: b
   }
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(opts.title)}</title><style>
     ${faces.join('\n')}
-    @page { margin: 12mm; }
+    @page { margin: 12mm; size:${opts.paper ?? wb.meta.print.paper} ${opts.orientation ?? wb.meta.print.orientation}; }
     body { font-family: ${fontStack(DEFAULT_FONT)}; font-size: ${DEFAULT_FONT_SIZE}pt; margin: 0; }
     h2 { font-size: 10pt; color: #555; margin: 0 0 4px; }
     section + section { page-break-before: always; }
     table { border-collapse: collapse; table-layout: fixed; }
     td { padding: 1px 4px; overflow: hidden; }
+    thead { display: table-header-group; font-weight: bold; }
+    figure { margin: 20px 0; break-inside: avoid; }
+    figure svg { max-width: 100%; height: auto; }
     table.grid td { outline: 0.5px solid #c8c8c8; outline-offset: -0.5px; }
     .empty { color: #888; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -83,7 +114,7 @@ export function buildPrintHtml(wb: Workbook, opts: { allSheets: boolean; grid: b
 }
 
 /** Imprime mediante un iframe oculto; en el diálogo se puede elegir "Guardar como PDF". */
-export function printWorkbook(wb: Workbook, opts: { allSheets: boolean; grid: boolean; title: string }) {
+export function printWorkbook(wb: Workbook, opts:PrintOptions) {
   const iframe = document.createElement('iframe');
   iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
   document.body.appendChild(iframe);

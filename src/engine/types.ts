@@ -133,6 +133,41 @@ export interface Freeze {
   cols: number;
 }
 
+export type ChartType = 'column' | 'line' | 'pie' | 'scatter';
+export interface ChartSpec {
+  id: string;
+  title: string;
+  type: ChartType;
+  /** Primera columna: categorías/X; las demás: series numéricas. */
+  range: Range;
+  header: boolean;
+  visibleOnly: boolean;
+}
+export type PivotAggregate = 'sum' | 'count' | 'average' | 'min' | 'max';
+export interface PivotSpec {
+  invalid?: boolean;
+  sourceSheet: string;
+  range: Range;
+  rowFields: number[];
+  columnField: number | null;
+  valueField: number;
+  aggregate: PivotAggregate;
+  visibleOnly: boolean;
+  filter?: {col: number; value: string};
+}
+export interface PrintSettings {
+  paper: 'A4' | 'Letter';
+  orientation: 'portrait' | 'landscape';
+  fitWidth: boolean;
+  grid: boolean;
+  repeatHeader: boolean;
+  charts: boolean;
+  area: Range | null;
+}
+export const DEFAULT_PRINT: PrintSettings = {
+  paper:'A4',orientation:'portrait',fitWidth:true,grid:false,repeatHeader:false,charts:true,area:null,
+};
+
 /**
  * Metadatos de una hoja. Se tratan como inmutables: cualquier cambio crea un objeto nuevo,
  * lo que permite que el historial de deshacer guarde referencias en lugar de copias.
@@ -154,6 +189,10 @@ export interface SheetMeta {
   hiddenCols: ReadonlySet<number>;
   filter: AutoFilter | null;
   validations: readonly ValidationRule[];
+  charts: readonly ChartSpec[];
+  /** Hoja dedicada al resultado de una tabla dinámica de ZCalc. */
+  pivot: PivotSpec | null;
+  print: PrintSettings;
 }
 
 export interface Selection {

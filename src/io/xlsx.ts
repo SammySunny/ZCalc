@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { readFilterCriteria, worksheetPaths, writeFilterCriteria } from './filterXml';
 import { readValidations, stripValidations, writeValidations } from './validationXml';
+import {exportAnalysis,importAnalysis} from './analysisXml';
 import { DetailedCellError, type RawCellContent } from 'hyperformula';
 import { cellName, parseRange, rangeName } from '../engine/address';
 import { formatNumber, isDateFormat } from '../engine/format';
@@ -11,6 +12,7 @@ import { hiddenRowsOf, styleAt } from '../engine/sheetMeta';
 import {
   DEFAULT_FONT,
   DEFAULT_FONT_SIZE,
+  DEFAULT_PRINT,
   type BorderLine,
   type CellBorders,
   type CellStyle,
@@ -312,6 +314,12 @@ export async function importXlsx(buffer: ArrayBuffer): Promise<WorkbookData> {
         };
       })(),
       validations: readValidations(sheetXml.get(ws.name) ?? ''),
+      print:{...DEFAULT_PRINT,
+        paper:Number(ws.pageSetup.paperSize)===1?'Letter':'A4',
+        orientation:ws.pageSetup.orientation==='landscape'?'landscape':'portrait',
+        fitWidth:ws.pageSetup.fitToPage!==false,grid:!!ws.pageSetup.showGridLines,
+        repeatHeader:!!ws.pageSetup.printTitlesRow,
+        area:typeof ws.pageSetup.printArea==='string'?parseRange(ws.pageSetup.printArea.split('&&')[0]):null},
     });
   });
   const names: WorkbookData['names'] = [];
@@ -319,7 +327,13 @@ export async function importXlsx(buffer: ArrayBuffer): Promise<WorkbookData> {
     if (!dn.name || dn.name.startsWith('_xlnm') || dn.ranges.length !== 1) continue;
     names.push({ name: dn.name, expression: `=${dn.ranges[0]}` });
   }
-  return { sheets, names };
+  const data:WorkbookData={sheets,names};
+  await importAnalysis(archive,data);
+  if(!archive.file('customXml/zcalc-analysis.xml') &&
+    Object.keys(archive.files).some(name=>/^xl\/(?:charts|pivotTables)\/.*\.xml$/.test(name))) {
+    data.warnings=['Este archivo contiene gráficos o tablas dinámicas externos. Se importaron sus celdas, pero ZCalc no interpreta todas sus configuraciones. Conservá el original: al guardar podrían perderse esos objetos.'];
+  }
+  return data;
 }
 
 // ---------- Exportar ----------
@@ -343,6 +357,13 @@ export async function exportXlsx(wb: Workbook): Promise<ArrayBuffer> {
           : { showGridLines: meta.showGrid },
       ],
     });
+    ws.pageSetup={
+      paperSize:(meta.print.paper==='Letter'?1:9) as ExcelJS.PaperSize,orientation:meta.print.orientation,
+      fitToPage:meta.print.fitWidth,fitToWidth:1,fitToHeight:0,
+      showGridLines:meta.print.grid,margins:{left:12/25.4,right:12/25.4,top:12/25.4,bottom:12/25.4,header:0.2,footer:0.2},
+      ...(meta.print.area?{printArea:a1(meta.print.area)}:{}),
+      ...(meta.print.repeatHeader?{printTitlesRow:`${(meta.print.area?.r1 ?? 0)+1}:${(meta.print.area?.r1 ?? 0)+1}`} : {}),
+    };
     for (const [c, s] of meta.colStyles) ws.getColumn(c + 1).style = toExcelStyle(s);
     for (const [c, px] of meta.colWidths) ws.getColumn(c + 1).width = pxToColWidth(px);
     for (const [r, s] of meta.rowStyles) (ws.getRow(r + 1) as unknown as RowWithStyle).style = toExcelStyle(s);
@@ -445,7 +466,8 @@ export async function exportXlsx(wb: Workbook): Promise<ArrayBuffer> {
   }
 
   const buf = await xl.xlsx.writeBuffer();
-  if (!wb.sheets.some(s => s.validations.length || (s.filter && Object.keys(s.filter.criteria).length))) return buf as ArrayBuffer;
+  if (!wb.sheets.some(s => s.charts.length || s.pivot || JSON.stringify(s.print)!==JSON.stringify(DEFAULT_PRINT) ||
+    s.validations.length || (s.filter && Object.keys(s.filter.criteria).length))) return buf as ArrayBuffer;
   const archive = await JSZip.loadAsync(buf);
   const paths = await worksheetPaths(archive);
   for (const [index,meta] of wb.sheets.entries()) {
@@ -475,5 +497,6 @@ export async function exportXlsx(wb: Workbook): Promise<ArrayBuffer> {
       return display;
     }));
   }
+  await exportAnalysis(archive,wb);
   return archive.generateAsync({type:'arraybuffer',compression:'DEFLATE'});
 }

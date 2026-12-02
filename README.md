@@ -20,6 +20,8 @@ Excel y LibreOffice Calc.
 - Buscar y reemplazar, Ir a, zoom, estadísticas de la selección en la barra de estado.
 - **Datos:** ordenar por varios criterios, filtros por valores o condiciones, validación (listas desplegables,
   enteros, decimales, fechas y longitud del texto), quitar duplicados, ocultar y mostrar filas/columnas.
+- **Análisis (fase 6):** gráficos de columnas, líneas, torta y dispersión; tablas dinámicas actualizables en
+  ZCalc; vista previa de impresión, orientación, papel, área, ajuste al ancho y encabezados repetidos.
 - **Modo oscuro** (interruptor arriba a la derecha o *Ver → Modo oscuro*): fondos negros, bordes y detalles en
   `#00FFBC`. Es solo visual: los archivos guardados, impresos o exportados a PDF no cambian.
 
@@ -163,6 +165,38 @@ Las licencias de las fuentes incluidas están en `public/licenses/`.
 
 ## Desarrollo
 
+### Gráficos, tablas dinámicas e impresión (fase 6)
+
+- **Insertar → Gráfico…** (`Alt+F1`): seleccioná un rango con categorías en la primera columna y series
+  numéricas en las restantes. Dispersión requiere números en la primera columna; torta usa solo la primera
+  serie y no admite negativos. Cada hoja admite hasta 20 gráficos de hasta 1000 filas y 12 series.
+- **Insertar → Ver gráficos de la hoja…** (`F11`): ver, editar, eliminar, consultar los datos y descargar SVG.
+  Se actualizan desde las celdas; «solo datos visibles» respeta los filtros y las filas ocultas.
+  Los gráficos se muestran en su propio panel, no son objetos arrastrables sobre la grilla.
+- **Datos → Crear tabla dinámica…**: elegí de uno a tres campos de filas, un campo de columnas opcional,
+  un campo de valores y Suma / Recuento / Promedio / Mínimo / Máximo. Permite un filtro por valor exacto y
+  usar solo filas visibles. El origen debe incluir una fila de encabezados. El resultado se crea en una
+  **hoja separada**, con totales calculados desde los registros (no desde promedios parciales).
+- **Datos → Actualizar tabla dinámica** o **Editar tabla dinámica…** en la hoja de resumen: incorpora los
+  cambios del origen. Actualizar reemplaza las celdas y el formato de esa hoja; puede deshacerse.
+  El rango es explícito: si agregás registros fuera de él, ampliá el origen al editar. Se permiten hasta
+  500.000 celdas de origen y 100.000 celdas de salida, con hasta 10.000 grupos y 200 columnas.
+- **Archivo → Imprimir / Exportar PDF…** (`Ctrl+P`): configurar A4/Carta, orientación, área (también selección),
+  cuadrícula, ajuste al ancho, repetir encabezado e incluir gráficos. La vista previa se muestra dentro de
+  ZCalc; la impresión y «Guardar como PDF» se confirman en el diálogo del navegador. Las opciones de ese
+  diálogo pueden modificar el papel y la escala finales. No se repiten encabezados combinados verticalmente.
+- **Mayús+F11** agrega una hoja y **Ctrl+1** abre el formato de número personalizado.
+
+**Compatibilidad de análisis:** `.xlsx` exporta gráficos nativos con referencias y datos en caché;
+Excel y Calc pueden mostrarlos. ZCalc reabre los gráficos que creó mediante sus metadatos propios y
+conserva la configuración del resumen para poder actualizarlo. La tabla dinámica se exporta como
+**celdas con sus resultados**, no como una tabla dinámica nativa de Excel.
+Estos metadatos pueden perderse si otro editor vuelve a guardar el archivo. No se importan en general
+gráficos o tablas dinámicas ajenos; al detectarlos se advierte que hay que conservar el original.
+`.ods` y `.csv` guardan las celdas, pero no los gráficos ni la configuración del resumen.
+
+### Ejecutar el proyecto
+
 Requiere Node.js 22 o superior.
 
 ```bash
@@ -222,7 +256,8 @@ vite-plugin-pwa (MIT), JSZip (MIT) y fast-xml-parser (MIT).
 - En **.ods** se guardan datos, fórmulas, formatos de número, combinaciones y tamaños; colores, fuentes y bordes
   por ahora se conservan solo en .xlsx.
 - **.csv** guarda solo la hoja activa.
-- No hay todavía gráficos, tablas dinámicas, comentarios, macros ni colaboración en tiempo real (fases 6 y 7).
+- No hay todavía comentarios, macros ni colaboración en tiempo real (fase 7).
+- Los resúmenes dinámicos y la relectura de gráficos tienen los límites de compatibilidad detallados en fase 6.
 - Ordenar y quitar duplicados requieren datos sin celdas combinadas en el área que se mueve. Los filtros
   avanzados de Excel (por color, iconos, grupos de fecha o criterios personalizados múltiples) no están soportados.
 - Nombres de función en inglés; la traducción al castellano (SUMA, SI, BUSCARV) y la coma decimal quedan como

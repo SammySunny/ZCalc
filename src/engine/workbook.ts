@@ -24,6 +24,8 @@ import {
 import { DEFAULT_FORMATS, changeDecimals, displayValue, formatNumber, isDateFormat, type Display } from './format';
 import { compareValues, currentRegion, detectHeader, matchesCriterion } from './datatools';
 import { isValid, validationAt, ValidationError } from './validation';
+import {chartData,pivotData,validRange} from './analytics';
+import {newRuleId} from './ids';
 import {
   clearStyles,
   cleanStyle,
@@ -38,12 +40,15 @@ import {
   mergesWithout,
   patchStyles,
   styleAt,
+  shiftRangeInsert,
+  shiftRangeDelete,
   type Axis,
   type StyleMutator,
 } from './sheetMeta';
 import {
   MAX_COLS,
   MAX_ROWS,
+  DEFAULT_PRINT,
   cellKey,
   keyCol,
   keyRow,
@@ -57,6 +62,9 @@ import {
   type Selection,
   type SheetMeta,
   type ValidationRule,
+  type ChartSpec,
+  type PivotSpec,
+  type PrintSettings,
 } from './types';
 
 export const HF_CONFIG: Partial<ConfigParams> = {
@@ -90,6 +98,9 @@ export interface SheetData {
   hiddenCols?: number[];
   filter?: { range: Range; criteria: Record<number, FilterCriterion>; hidden: number[] } | null;
   validations?: ValidationRule[];
+  charts?: ChartSpec[];
+  pivot?: PivotSpec | null;
+  print?: PrintSettings;
 }
 
 export interface NameData {
@@ -103,6 +114,7 @@ export interface WorkbookData {
   sheets: SheetData[];
   names?: NameData[];
   activeSheet?: number;
+  warnings?: string[];
 }
 
 export interface EditState {
@@ -304,6 +316,9 @@ export class Workbook {
       hiddenCols: new Set(s.hiddenCols ?? []),
       filter: s.filter ? { range: s.filter.range, criteria: s.filter.criteria ?? {}, hidden: new Set(s.filter.hidden ?? []) } : null,
       validations: s.validations ?? [],
+      charts:s.charts ?? [],
+      pivot:s.pivot ?? null,
+      print:s.print ?? {...DEFAULT_PRINT},
     }));
     const wb = new Workbook(hf, metas);
     wb.active = Math.min(Math.max(0, data.activeSheet ?? 0), metas.length - 1);
@@ -338,6 +353,9 @@ export class Workbook {
         hiddenCols: [...m.hiddenCols],
         filter: m.filter ? { range: m.filter.range, criteria: { ...m.filter.criteria }, hidden: [...m.filter.hidden] } : null,
         validations: [...m.validations],
+        charts:[...m.charts],
+        pivot:m.pivot,
+        print:m.print,
       })),
     };
   }
@@ -960,6 +978,7 @@ export class Workbook {
       const id = this.meta.hfId;
       this.hfCall(() => (axis === 'row' ? this.hf.addRows(id, [at, n]) : this.hf.addColumns(id, [at, n])));
       this.sheets = this.sheets.map((s, i) => (i === this.active ? insertInMeta(s, axis, at, n) : s));
+      this.shiftPivotSources(axis,at,n,false);
     });
   }
 
@@ -973,6 +992,7 @@ export class Workbook {
         this.hfCall(() => (axis === 'row' ? this.hf.removeRows(id, [at, count]) : this.hf.removeColumns(id, [at, count])));
       }
       this.sheets = this.sheets.map((s, i) => (i === this.active ? deleteInMeta(s, axis, at, n) : s));
+      this.shiftPivotSources(axis,at,n,true);
     });
     const sel = this.selection;
     this.selectCell(Math.min(sel.active.row, MAX_ROWS - 1), Math.min(sel.active.col, MAX_COLS - 1));
@@ -992,6 +1012,79 @@ export class Workbook {
 
   setFreeze(rows: number, cols: number) {
     this.transact('Inmovilizar', () => this.updateMeta(this.active, { freeze: { rows, cols } }));
+  }
+
+  private shiftPivotSources(axis:Axis,at:number,n:number,remove:boolean) {
+    const name=this.meta.name;
+    this.sheets=this.sheets.map(sheet=>{
+      const p=sheet.pivot;
+      if(!p || p.sourceSheet!==name) return sheet;
+      const range=remove?shiftRangeDelete(p.range,axis,at,n):shiftRangeInsert(p.range,axis,at,n);
+      const field=(c:number)=>axis!=='col'?c:remove?(c>=at+n?c-n:c):c>=at?c+n:c;
+      const used=[...p.rowFields,p.valueField,...(p.columnField===null?[]:[p.columnField]),...(p.filter?[p.filter.col]:[])];
+      const invalid=p.invalid || !range || (remove && (axis==='col'?used.some(c=>c>=at && c<at+n):p.range.r1>=at && p.range.r1<at+n));
+      return {...sheet,pivot:{...p,range:range ?? p.range,invalid:!!invalid,rowFields:p.rowFields.map(field),
+        valueField:field(p.valueField),columnField:p.columnField===null?null:field(p.columnField),
+        filter:p.filter?{...p.filter,col:field(p.filter.col)}:undefined}};
+    });
+  }
+
+  saveChart(chart:Omit<ChartSpec,'id'> & {id?:string}) {
+    if(chart.id && !this.meta.charts.some(c=>c.id===chart.id)) throw new WorkbookError('Ese gráfico ya no existe.');
+    if(!chart.id && this.meta.charts.length>=20) throw new WorkbookError('Cada hoja admite hasta 20 gráficos.');
+    const item:ChartSpec={...chart,id:chart.id ?? newRuleId()};
+    chartData(this,item);
+    this.transact(chart.id?'Editar gráfico':'Insertar gráfico',()=>{
+      this.updateMeta(this.active,{charts:chart.id
+        ? this.meta.charts.map(c=>c.id===chart.id?item:c) : [...this.meta.charts,item]});
+    });
+    return item.id;
+  }
+
+  removeChart(id:string) {
+    this.transact('Eliminar gráfico',()=>this.updateMeta(this.active,{charts:this.meta.charts.filter(c=>c.id!==id)}));
+  }
+
+  setPrintSettings(settings:PrintSettings) {
+    if(settings.area && !validRange(settings.area)) throw new WorkbookError('Área de impresión inválida.');
+    this.transact('Configurar impresión',()=>this.updateMeta(this.active,{print:settings}));
+  }
+
+  /** Una tabla dinámica posee su propia hoja; no se sobrescriben celdas de otra hoja. */
+  createPivot(spec:PivotSpec) {
+    const result=pivotData(this,spec);
+    this.transact('Crear tabla dinámica',()=>{
+      this.addSheet(this.uniqueSheetName('Resumen'));
+      this.hfCall(()=>this.hf.setSheetContent(this.meta.hfId,result.cells));
+      this.stylePivot(spec,result.cells);
+    });
+    return result.sourceRows;
+  }
+
+  refreshPivot(spec=this.meta.pivot) {
+    if(!spec) throw new WorkbookError('Esta hoja no es una tabla dinámica de ZCalc.');
+    if(spec.sourceSheet===this.meta.name) throw new WorkbookError('El origen no puede ser la propia tabla dinámica.');
+    const result=pivotData(this,spec);
+    this.transact('Actualizar tabla dinámica',()=>{
+      this.hfCall(()=>this.hf.setSheetContent(this.meta.hfId,result.cells));
+      this.stylePivot(spec,result.cells);
+    });
+    return result.sourceRows;
+  }
+
+  private stylePivot(spec:PivotSpec,cells:(string|number|null)[][]) {
+    const styles=new Map<number,CellStyle>();
+    const last=cells.length-1,width=cells[0].length;
+    for(const row of [0,last]) for(let c=0;c<width;c++) styles.set(cellKey(row,c),{
+      bold:true,fill:row===0?'#1E6B45':'#E3F1E9',color:row===0?'#FFFFFF':'#163D2A',
+    });
+    const colStyles=new Map<number,CellStyle>();
+    for(let c=spec.rowFields.length;c<width;c++) colStyles.set(c,{numFmt:spec.aggregate==='count'?'0':'#,##0.00'});
+    this.updateMeta(this.active,{pivot:spec,styles,colStyles,rowStyles:new Map(),merges:[],
+      validations:[],condFormats:[],filter:null,hiddenRows:new Set(),hiddenCols:new Set(),
+      rowHeights:new Map(),colWidths:new Map(Array.from({length:width},(_,c)=>[c,c<spec.rowFields.length?150:125])),
+      freeze:{rows:1,cols:spec.rowFields.length}});
+    this.selections.set(this.meta.hfId,selectionAt(0,0));
   }
 
   toggleGrid() {
@@ -1044,6 +1137,7 @@ export class Workbook {
     this.transact('Eliminar hoja', () => {
       this.hfCall(() => this.hf.removeSheet(meta.hfId));
       this.sheets = this.sheets.filter((_, i) => i !== index);
+      this.sheets=this.sheets.map(s=>s.pivot?.sourceSheet===meta.name?{...s,pivot:{...s.pivot,invalid:true}}:s);
       this.active = Math.max(0, Math.min(this.active >= index ? this.active - 1 : this.active, this.sheets.length - 1));
     });
   }
@@ -1059,6 +1153,7 @@ export class Workbook {
     this.transact('Cambiar nombre de hoja', () => {
       this.hfCall(() => this.hf.renameSheet(meta.hfId, n));
       this.updateMeta(index, { name: n });
+      this.sheets=this.sheets.map(s=>s.pivot?.sourceSheet===meta.name?{...s,pivot:{...s.pivot,sourceSheet:n}}:s);
     });
   }
 

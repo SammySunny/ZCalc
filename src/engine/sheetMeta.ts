@@ -2,6 +2,7 @@ import { intersect, isFullColumns, isFullRows, rangeContains, rangesIntersect } 
 import {
   MAX_COLS,
   MAX_ROWS,
+  DEFAULT_PRINT,
   cellKey,
   keyCol,
   keyRow,
@@ -34,6 +35,9 @@ export function emptyMeta(hfId: number, name: string): SheetMeta {
     hiddenCols: new Set(),
     filter: null,
     validations: [],
+    charts: [],
+    pivot: null,
+    print: {...DEFAULT_PRINT},
   };
 }
 
@@ -254,7 +258,7 @@ function shiftStyleKeys(m: ReadonlyMap<number, CellStyle>, axis: Axis, f: (i: nu
   return out;
 }
 
-function shiftRangeInsert(r: Range, axis: Axis, at: number, n: number): Range {
+export function shiftRangeInsert(r: Range, axis: Axis, at: number, n: number): Range {
   if (axis === 'row') {
     if (r.r2 === MAX_ROWS - 1 && r.r1 === 0) return r;
     return { ...r, r1: insIdx(r.r1, at, n), r2: r.r2 >= at ? Math.min(MAX_ROWS - 1, r.r2 + n) : r.r2 };
@@ -263,7 +267,7 @@ function shiftRangeInsert(r: Range, axis: Axis, at: number, n: number): Range {
   return { ...r, c1: insIdx(r.c1, at, n), c2: r.c2 >= at ? Math.min(MAX_COLS - 1, r.c2 + n) : r.c2 };
 }
 
-function shiftRangeDelete(r: Range, axis: Axis, at: number, n: number): Range | null {
+export function shiftRangeDelete(r: Range, axis: Axis, at: number, n: number): Range | null {
   const end = at + n - 1;
   const [a, b] = axis === 'row' ? [r.r1, r.r2] : [r.c1, r.c2];
   const full = axis === 'row' ? r.r1 === 0 && r.r2 === MAX_ROWS - 1 : r.c1 === 0 && r.c2 === MAX_COLS - 1;
@@ -291,6 +295,8 @@ export function insertInMeta(meta: SheetMeta, axis: Axis, at: number, n: number)
   return {
     ...meta,
     validations,
+    charts:meta.charts.map(c=>({...c,range:shiftRangeInsert(c.range,axis,at,n)})),
+    print:{...meta.print,area:meta.print.area?shiftRangeInsert(meta.print.area,axis,at,n):null},
     filter,
     hiddenRows: axis === 'row' ? shiftSet(meta.hiddenRows, f, limit) : meta.hiddenRows,
     hiddenCols: axis === 'col' ? shiftSet(meta.hiddenCols, f, limit) : meta.hiddenCols,
@@ -349,6 +355,11 @@ export function deleteInMeta(meta: SheetMeta, axis: Axis, at: number, n: number)
     condFormats,
     freeze,
     validations,
+    charts:meta.charts.flatMap(c=>{
+      const range=shiftRangeDelete(c.range,axis,at,n);
+      return range && range.c2>range.c1 && range.r2>=range.r1+(c.header?1:0)?[{...c,range}]:[];
+    }),
+    print:{...meta.print,area:meta.print.area?shiftRangeDelete(meta.print.area,axis,at,n):null},
     filter,
     hiddenRows: axis === 'row' ? shiftSet(meta.hiddenRows, f, limit) : meta.hiddenRows,
     hiddenCols: axis === 'col' ? shiftSet(meta.hiddenCols, f, limit) : meta.hiddenCols,

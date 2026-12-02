@@ -429,6 +429,9 @@ function replaceInSheet(wb: Workbook, query: string, replacement: string): numbe
 // ---------- Ayuda ----------
 
 const SHORTCUTS: Array<[string, string]> = [
+  ['Alt+F1 / F11', 'Crear gráfico / Ver gráficos de la hoja'],
+  ['Mayús+F11', 'Nueva hoja'],
+  ['Ctrl+1', 'Formato de número personalizado'],
   ['Ctrl+S / Ctrl+Mayús+S', 'Guardar / Guardar como'],
   ['Ctrl+O', 'Abrir'],
   ['Ctrl+P', 'Imprimir o exportar a PDF'],
