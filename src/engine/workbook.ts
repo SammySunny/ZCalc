@@ -505,7 +505,9 @@ export class Workbook {
 
   setSelection(sel: Selection) {
     this.tabAnchor = null;
-    const range = expandForMerges(this.meta, sel.range);
+    // Como en Excel, columnas o filas completas no se amplían por celdas combinadas.
+    const full = isFullColumns(sel.range) || isFullRows(sel.range);
+    const range = full ? sel.range : expandForMerges(this.meta, sel.range);
     this.selections.set(this.meta.hfId, { ...sel, range });
     this.emit();
   }

@@ -77,6 +77,19 @@ test('señalar referencias con el mouse y con flechas', async ({ page }) => {
   expect(await wbEval(page, (wb) => wb.getValue(2, 0))).toBe(35);
 });
 
+test('clic en el encabezado selecciona solo esa columna aunque haya celdas combinadas', async ({ page }) => {
+  await start(page);
+  await typeCells(page, 'Título\n');
+  await page.keyboard.press('ArrowUp');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.getByTestId('merge').click();
+  const box = (await page.getByTestId('grid').boundingBox())!;
+  await page.mouse.click(box.x + 48 + 2 * 90 + 45, box.y + 12);
+  expect(await wbEval(page, (wb) => wb.selection.range)).toEqual({ r1: 0, c1: 2, r2: 1048575, c2: 2 });
+  await page.mouse.click(box.x + 20, box.y + 24 + 22 + 11);
+  expect(await wbEval(page, (wb) => wb.selection.range)).toEqual({ r1: 1, c1: 0, r2: 1, c2: 16383 });
+});
+
 test('formato, deshacer y rehacer', async ({ page }) => {
   await start(page);
   await typeCells(page, 'Total\n');

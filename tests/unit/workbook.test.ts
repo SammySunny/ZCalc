@@ -121,6 +121,18 @@ describe('libro', () => {
     expect(wb.meta.merges[0]).toEqual({ r1: 1, c1: 1, r2: 3, c2: 2 });
   });
 
+  it('seleccionar columnas o filas completas no se amplía por celdas combinadas', () => {
+    const wb = Workbook.empty();
+    wb.selectRange({ r1: 0, c1: 0, r2: 1, c2: 4 });
+    wb.mergeCells();
+    wb.selectRange({ r1: 0, c1: 2, r2: MAX_ROWS - 1, c2: 2 });
+    expect(wb.selection.range).toEqual({ r1: 0, c1: 2, r2: MAX_ROWS - 1, c2: 2 });
+    wb.selectRange({ r1: 1, c1: 0, r2: 1, c2: 16383 });
+    expect(wb.selection.range).toEqual({ r1: 1, c1: 0, r2: 1, c2: 16383 });
+    wb.selectRange({ r1: 1, c1: 2, r2: 3, c2: 2 });
+    expect(wb.selection.range).toEqual({ r1: 0, c1: 0, r2: 3, c2: 4 });
+  });
+
   it('aplica estilos a columnas completas sin recorrer el millón de filas', () => {
     const wb = Workbook.empty();
     wb.selectRange({ r1: 0, c1: 1, r2: MAX_ROWS - 1, c2: 1 });
