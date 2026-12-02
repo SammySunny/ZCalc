@@ -189,7 +189,7 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     const first = ref.current?.querySelector<HTMLElement>('input, select, textarea, button.primary');
-    first?.focus();
+    (first ?? ref.current)?.focus();
     if (first instanceof HTMLInputElement) first.select();
     return () => prev?.focus?.();
   }, []);
@@ -206,6 +206,7 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
         aria-modal="true"
         aria-label={title}
         ref={ref}
+        tabIndex={-1}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.stopPropagation();

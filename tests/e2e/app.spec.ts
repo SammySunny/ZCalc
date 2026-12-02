@@ -205,6 +205,16 @@ test('PWA: manifiesto y service worker', async ({ page }) => {
   await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())), { timeout: 10_000 }).toBe(true);
 });
 
+test('Acerca de ZCalc se cierra con Escape y devuelve el foco a la grilla', async ({ page }) => {
+  await start(page);
+  await page.getByRole('menuitem',{name:'Ayuda',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Acerca de ZCalc',exact:true}).click();
+  await expect(page.getByRole('dialog')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByTestId('cell-editor')).toBeFocused();
+});
+
 test('funciona sin conexión una vez instalada', async ({ page, context }) => {
   await start(page);
   await page.evaluate(async () => {
