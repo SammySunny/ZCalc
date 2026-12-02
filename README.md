@@ -23,7 +23,7 @@ Excel y LibreOffice Calc.
 
 ## Usar
 
-Abrí la dirección publicada (por ejemplo `https://<usuario>.github.io/ZCalc/`) en **Chrome** o **Edge**.
+Abrí **https://sammysunny.github.io/ZCalc/** en **Chrome** o **Edge**.
 
 **Instalar como aplicación** (Windows y Linux): botón **Instalar** de la barra de herramientas, menú
 *Archivo → Instalar ZCalc*, o el ícono de instalación en la barra de direcciones. Una vez instalada:
@@ -72,14 +72,10 @@ Para usar el Chromium de Playwright en lugar de Google Chrome: `npx playwright i
 
 ## Publicar en GitHub Pages
 
-1. Creá un repositorio en GitHub (por ejemplo `ZCalc`) y subí el proyecto:
-   ```bash
-   git remote add origin git@github.com:<usuario>/ZCalc.git
-   git push -u origin main
-   ```
-2. En el repositorio: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-3. Cada push a `main` ejecuta `.github/workflows/deploy.yml`: verifica tipos, corre las pruebas unitarias y de
-   punta a punta, compila y publica en `https://<usuario>.github.io/<repositorio>/`.
+El repositorio es [SammySunny/ZCalc](https://github.com/SammySunny/ZCalc) y GitHub Pages está configurado con
+**Source: GitHub Actions**. Cada push a `main` ejecuta `.github/workflows/deploy.yml`: verifica tipos, corre las
+pruebas unitarias y de punta a punta, compila y publica en https://sammysunny.github.io/ZCalc/.
+Los pull requests solo ejecutan las pruebas.
 
 Cuando se publica una versión nueva, la aplicación instalada muestra el aviso *Hay una versión nueva* y se
 actualiza al aceptar.
