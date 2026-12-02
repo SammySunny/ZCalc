@@ -34,14 +34,42 @@ function MobileMenuItems({ items, onClose }: { items: MenuItem[]; onClose: () =>
 export function MenuBar({ menus, title, dirty, dark, onToggleDark, showInstall, onInstall }: Props) {
   const [open, setOpen] = useState<number | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const mobileHistory=useRef<{token:string;closing:boolean} | null>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const barRef = useRef<HTMLDivElement>(null);
   const refs = useRef([barRef]).current;
   const close = () => setOpen(null);
   useDismiss(open !== null, close, refs);
+  const closeMobile=() => {
+    setMobileOpen(false);
+    const entry=mobileHistory.current;
+    if(!entry || entry.closing) return;
+    if(history.state?.zcalcMobileMenu===entry.token) {
+      entry.closing=true;
+      // Retirar la entrada propia también al cerrar con X, Escape, una acción o rotación.
+      history.back();
+    } else mobileHistory.current=null;
+  };
+  const openMobile=() => {
+    if(mobileHistory.current) return;
+    const token=crypto.randomUUID();
+    history.pushState({...history.state,zcalcMobileMenu:token},'',window.location.href);
+    mobileHistory.current={token,closing:false};
+    setMobileOpen(true);
+  };
+  useEffect(()=>{
+    const onBack=()=>{
+      const entry=mobileHistory.current;
+      if(!entry || history.state?.zcalcMobileMenu===entry.token) return;
+      mobileHistory.current=null;
+      setMobileOpen(false);
+    };
+    window.addEventListener('popstate',onBack);
+    return ()=>window.removeEventListener('popstate',onBack);
+  },[]);
   useEffect(() => {
     const media=window.matchMedia('(max-width: 760px)');
-    const onChange=() => { setOpen(null); setMobileOpen(false); };
+    const onChange=() => { setOpen(null); closeMobile(); };
     media.addEventListener('change',onChange);
     return () => media.removeEventListener('change',onChange);
   },[]);
@@ -55,7 +83,7 @@ export function MenuBar({ menus, title, dirty, dark, onToggleDark, showInstall, 
   return (
     <div className="menu-bar" ref={barRef}>
       <button type="button" className="mobile-menu-toggle" aria-label="Abrir menú principal"
-        aria-haspopup="dialog" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}>
+        aria-haspopup="dialog" aria-expanded={mobileOpen} onClick={openMobile}>
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
           <path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
         </svg>
@@ -108,11 +136,11 @@ export function MenuBar({ menus, title, dirty, dark, onToggleDark, showInstall, 
         {Icons.install}<span>Instalar</span>
       </button>}
       {open !== null && <MenuList items={menus[open].items} x={pos.x} y={pos.y} onClose={close} />}
-      {mobileOpen && <Modal title="Menú de ZCalc" onClose={() => setMobileOpen(false)}>
+      {mobileOpen && <Modal title="Menú de ZCalc" onClose={closeMobile}>
         <nav className="mobile-menu-nav" aria-label="Acciones de ZCalc">
           {menus.map(menu => <details key={menu.label}>
             <summary>{menu.label}</summary>
-            <MobileMenuItems items={menu.items} onClose={() => setMobileOpen(false)} />
+            <MobileMenuItems items={menu.items} onClose={closeMobile} />
           </details>)}
         </nav>
       </Modal>}

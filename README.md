@@ -121,6 +121,8 @@ Los documentos se guardan solo en el dispositivo: nada se envía a ningún servi
 La cabecera se adapta a pantallas de hasta 760 px: el botón **☰** abre los menús y sus subopciones
 mediante toques, sin depender del mouse. La fila de acciones rápidas permite deshacer, rehacer y guardar;
 **Formato** despliega u oculta las herramientas completas para dejar más espacio a la hoja.
+Con el menú hamburguesa abierto, **Atrás** cierra el menú sin abandonar ZCalc, incluso con subopciones
+desplegadas. Una vez cerrado, Atrás vuelve a su comportamiento habitual de navegación.
 
 **Instalar** queda visible en la cabecera mientras no se esté usando la app en ventana independiente.
 Además aparece un aviso pequeño, no modal, que abre la instalación o sus instrucciones según el navegador.

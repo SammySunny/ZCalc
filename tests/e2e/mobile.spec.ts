@@ -51,6 +51,57 @@ test('hamburguesa permite ejecutar comandos y submenús sin hover',async ({page}
   expect(await page.evaluate(() => (window as any).__zcalc.getValue(0,0))).toBeNull();
 });
 
+test('Atrás cierra la hamburguesa con subopciones abiertas sin salir ni perder cambios',async ({page})=>{
+  await page.goto('/');
+  await expect(page.getByTestId('cell-editor')).toBeFocused();
+  await page.keyboard.type('Trabajo pendiente');
+  await page.keyboard.press('Enter');
+  const prompts:string[]=[];
+  page.on('dialog',async d=>{prompts.push(d.type());await d.dismiss();});
+  await page.getByRole('button',{name:'Abrir menú principal'}).click();
+  const menu=page.getByRole('dialog',{name:'Menú de ZCalc'});
+  await menu.locator('summary').filter({hasText:/^Editar$/}).click();
+  await menu.locator('summary').filter({hasText:/^Borrar$/}).click();
+  await page.goBack();
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Abrir menú principal'})).toHaveAttribute('aria-expanded','false');
+  expect(await page.evaluate(()=>(window as any).__zcalc.getValue(0,0))).toBe('Trabajo pendiente');
+  expect(prompts).toEqual([]);
+});
+
+test('cerrar y reabrir hamburguesa no acumula entradas y Atrás conserva la navegación normal',async ({page})=>{
+  await page.goto('/?anterior=1');
+  await expect(page.getByTestId('cell-editor')).toBeFocused();
+  await page.goto('/');
+  await expect(page.getByTestId('cell-editor')).toBeFocused();
+  const initialLength=await page.evaluate(()=>history.length);
+  for(let i=0;i<3;i++) {
+    await page.getByRole('button',{name:'Abrir menú principal'}).click();
+    await page.getByRole('button',{name:'Cerrar',exact:true}).click();
+    await expect.poll(()=>page.evaluate(()=>history.state?.zcalcMobileMenu ?? null)).toBeNull();
+  }
+  // pushState descarta la entrada adelantada de la apertura anterior.
+  expect(await page.evaluate(()=>history.length)).toBe(initialLength+1);
+  await page.getByRole('button',{name:'Abrir menú principal'}).click();
+  await page.goBack();
+  await expect(page.getByRole('dialog',{name:'Menú de ZCalc'})).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\?anterior=1$/);
+});
+
+test('elegir una acción retira la entrada del menú sin cerrar el diálogo nuevo',async ({page})=>{
+  await page.goto('/');
+  await page.getByRole('button',{name:'Abrir menú principal'}).click();
+  await page.getByRole('dialog').locator('summary').filter({hasText:/^Ayuda$/}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Acerca de ZCalc',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>history.state?.zcalcMobileMenu ?? null)).toBeNull();
+  await expect(page.getByRole('dialog',{name:'Acerca de ZCalc'})).toBeVisible();
+  await page.getByRole('button',{name:'Cerrar',exact:true}).click();
+  await page.getByRole('button',{name:'Abrir menú principal'}).click();
+  await page.goBack();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('Formato es desplegable, cambia la fuente y se puede volver a ocultar',async ({page}) => {
   await page.goto('/');
   const toggle=page.getByRole('button',{name:'Herramientas de formato',exact:true});
