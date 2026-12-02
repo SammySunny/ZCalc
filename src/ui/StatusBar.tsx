@@ -18,7 +18,7 @@ export function StatusBar({ wb, zoom, onZoom, saveState }: Props) {
   return (
     <div className="status-bar" role="status">
       <span className="status-mode">{mode}</span>
-      <span className="status-save">{saveState}</span>
+      <span className="status-save" title="Guardá tus archivos antes de cerrar. Los cambios sin guardar se perderán y la próxima apertura empezará con una planilla vacía.">{saveState}</span>
       <span className="status-spacer" />
       {stats && stats.numbers > 0 && (
         <span className="status-stats" data-testid="stats">

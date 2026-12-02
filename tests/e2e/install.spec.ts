@@ -64,7 +64,7 @@ test('guía de Firefox Windows usa la instalación de la barra del navegador',as
   await expect(page.getByRole('dialog')).toContainText('barra de direcciones');
 });
 
-test('edición, archivo descargable, autoguardado y recarga sin conexión funcionan sin File System Access',async ({page,context,browserName})=>{
+test('edición, archivo descargable y apertura limpia sin conexión funcionan sin File System Access',async ({page,context,browserName})=>{
   await page.addInitScript(()=>{
     Object.defineProperty(window,'showSaveFilePicker',{value:undefined,configurable:true});
     Object.defineProperty(window,'showOpenFilePicker',{value:undefined,configurable:true});
@@ -76,7 +76,7 @@ test('edición, archivo descargable, autoguardado y recarga sin conexión funcio
   await page.keyboard.type('=SUM(2,3)');
   await page.keyboard.press('Enter');
   expect(await page.evaluate(()=>(window as any).__zcalc.getValue(0,0))).toBe(5);
-  await expect(page.locator('.status-save')).toHaveText('Guardado en este dispositivo',{timeout:10000});
+  await expect(page.locator('.status-save')).toHaveText('Cambios sin guardar');
   await page.keyboard.press('Control+s');
   await expect(page.getByRole('dialog',{name:'Guardar como'})).toBeVisible();
   const download=page.waitForEvent('download');
@@ -109,7 +109,7 @@ test('edición, archivo descargable, autoguardado y recarga sin conexión funcio
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByTestId('cell-editor')).toBeFocused();
-  expect(await page.evaluate(()=>(window as any).__zcalc.getValue(0,0))).toBe(5);
+  expect(await page.evaluate(()=>(window as any).__zcalc.getValue(0,0))).toBeNull();
   expect(errors).toEqual([]);
 });
 

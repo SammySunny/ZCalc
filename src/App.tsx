@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useRegisterSW } from 'virtual:pwa-register/react';
 import { isFullColumns, isFullRows, rangeCols, rangeRows } from './engine/address';
 import { MAX_COLS, MAX_ROWS } from './engine/types';
 import { Workbook } from './engine/workbook';
+import { hasUnsavedChanges } from './engine/lifecycle';
 import { ValidationError } from './engine/validation';
 import { DuplicatesDialog, FilterDialog, SortDialog, ValidationAlert, ValidationDialog } from './ui/DataDialogs';
 import { Grid, type GridHandle, type GridMenuRequest } from './grid/Grid';
 import { SAVE_FORMATS, formatFromName, readWorkbookFile, writeWorkbookFile, type SaveFormat } from './io/formats';
 import { baseName, downloadFile, hasFileSystemAccess, openFileDialog, readHandle, saveAsDialog, writeHandle, ensurePermission } from './io/files';
 import { printWorkbook } from './io/print';
-import { deleteDoc, getKv, listDocs, loadDoc, newDocId, pruneDocs, saveDoc, setKv, updateDocMeta, type DocMeta } from './storage/db';
+import { deleteDoc, listDocs, loadDoc, newDocId, pruneDocs, saveDoc, type DocMeta } from './storage/db';
 import {
   AboutDialog,
   CondFormatDialog,
@@ -22,7 +22,7 @@ import {
   ShortcutsDialog,
 } from './ui/Dialogs';
 import { FormulaBar } from './ui/FormulaBar';
-import { MenuList, sep, type MenuItem } from './ui/Menu';
+import { MenuList, Modal, sep, type MenuItem } from './ui/Menu';
 import { MenuBar, type TopMenu } from './ui/MenuBar';
 import { SheetTabs } from './ui/SheetTabs';
 import { StatusBar } from './ui/StatusBar';
@@ -31,6 +31,7 @@ import { applyTheme, GRID_THEMES, loadTheme, type ThemeName } from './ui/theme';
 import { isStandalone } from './ui/install';
 import { InstallDialog } from './ui/InstallDialog';
 import { InstallNotice } from './ui/InstallNotice';
+import { useAutomaticUpdates } from './ui/useAutomaticUpdates';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -51,6 +52,7 @@ type DialogState =
   | { kind: 'sort' | 'validation' | 'duplicates' }
   | { kind: 'filter'; col: number }
   | { kind: 'invalid'; error: ValidationError }
+  | { kind: 'discard'; answer: (discard: boolean) => void }
   | null;
 
 interface Toast {
@@ -70,7 +72,10 @@ export default function App() {
   const [dialog, setDialog] = useState<DialogState>(null);
   const [ctxMenu, setCtxMenu] = useState<GridMenuRequest | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [saveState, setSaveState] = useState('');
+  const [saveState, setSaveState] = useState('Planilla nueva');
+  const [saving,setSaving]=useState(false);
+  const [opening,setOpening]=useState(false);
+  const [pickingFile,setPickingFile]=useState(false);
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(isStandalone);
   const [dragOver, setDragOver] = useState(false);
@@ -79,7 +84,7 @@ export default function App() {
   const wbRef = useRef<Workbook | null>(null);
   const docRef = useRef<DocMeta | null>(null);
   const diskRef = useRef(0);
-  const autosave = useRef<{ timer?: number; pending: boolean; savedVersion: number }>({ pending: false, savedVersion: 0 });
+  const savingRef=useRef(false);
 
   wbRef.current = wb;
   docRef.current = doc;
@@ -88,10 +93,8 @@ export default function App() {
 
   const version = useSyncExternalStore(wb?.subscribe ?? noopSubscribe, () => wb?.version ?? 0);
 
-  const {
-    needRefresh: [needRefresh, setNeedRefresh],
-    updateServiceWorker,
-  } = useRegisterSW();
+  const dirty=hasUnsavedChanges(wb,diskVersion);
+  const {updateReady,restarting}=useAutomaticUpdates(!!wb && !dirty && !wb.edit && !saving && !opening && !pickingFile && !dialog);
 
   const notify = useCallback((text: string, kind: Toast['kind'] = 'info') => {
     const id = ++toastSeq;
@@ -99,77 +102,44 @@ export default function App() {
     window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 7000 : 4500);
   }, []);
 
-  // ---------- Autoguardado en el navegador ----------
-
-  const flushAutosave = useCallback(async () => {
-    const w = wbRef.current;
-    const d = docRef.current;
-    const a = autosave.current;
-    window.clearTimeout(a.timer);
-    if (!w || !d || w.docVersion === a.savedVersion) return;
-    const v = w.docVersion;
-    try {
-      const meta: DocMeta = { ...d, updatedAt: Date.now(), unsaved: w.docVersion !== diskRef.current };
-      await saveDoc(meta, w.toData());
-      if (wbRef.current === w) {
-        a.savedVersion = v;
-        a.pending = false;
-        setSaveState('Guardado en este dispositivo');
-      }
-    } catch (e) {
-      setSaveState('No se pudo autoguardar');
-      console.error(e);
-    }
-  }, []);
-
+  // No persistir borradores: cerrar/reabrir siempre inicia una planilla limpia.
   useEffect(() => {
-    if (!wb || !doc) return;
-    const a = autosave.current;
-    if (wb.docVersion === a.savedVersion) return;
-    a.pending = true;
-    window.clearTimeout(a.timer);
-    a.timer = window.setTimeout(() => void flushAutosave(), 1200);
-  }, [wb, doc, version, flushAutosave]);
-
-  useEffect(() => {
+    if(!dirty && !saving) return;
     const onUnload = (e: BeforeUnloadEvent) => {
-      if (autosave.current.pending) {
-        void flushAutosave();
+      if (hasUnsavedChanges(wbRef.current,diskRef.current) || saving) {
         e.preventDefault();
+        e.returnValue='';
       }
-    };
-    const onHide = () => {
-      if (document.visibilityState === 'hidden') void flushAutosave();
     };
     window.addEventListener('beforeunload', onUnload);
-    document.addEventListener('visibilitychange', onHide);
-    return () => {
-      window.removeEventListener('beforeunload', onUnload);
-      document.removeEventListener('visibilitychange', onHide);
-    };
-  }, [flushAutosave]);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [dirty,saving]);
 
   // ---------- Cambiar de documento ----------
 
   const switchTo = useCallback(
     async (next: Workbook, meta: DocMeta, disk: number, persist: boolean) => {
-      await flushAutosave();
+      if(savingRef.current) { next.destroy(); notify('Esperá a que termine de guardarse el archivo.'); return; }
+      if(hasUnsavedChanges(wbRef.current,diskRef.current)) {
+        const discard=await new Promise<boolean>(answer=>setDialog({kind:'discard',answer}));
+        if(!discard) { next.destroy(); return; }
+      }
       const old = wbRef.current;
-      autosave.current = { pending: false, savedVersion: next.docVersion };
       wbRef.current = next;
       docRef.current = meta;
       diskRef.current = disk;
       setWb(next);
       setDoc(meta);
       setDiskVersion(disk);
-      setSaveState('');
-      if (persist) await saveDoc(meta, next.toData()).catch(console.error);
-      await setKv('lastDoc', meta.id).catch(console.error);
-      void pruneDocs();
+      setSaveState(meta.format ? 'Archivo abierto' : 'Planilla nueva');
+      if (persist) {
+        await saveDoc(meta, next.toData()).catch(console.error);
+        void pruneDocs().catch(console.error);
+      }
       if (old && old !== next) window.setTimeout(() => old.destroy(), 1000);
       window.setTimeout(() => gridRef.current?.focus(), 0);
     },
-    [flushAutosave],
+    [notify],
   );
 
   const newDocument = useCallback(async () => {
@@ -179,6 +149,7 @@ export default function App() {
 
   const openBuffer = useCallback(
     async (name: string, buffer: ArrayBuffer, handle?: FileSystemFileHandle) => {
+      setOpening(true);
       setSaveState(`Abriendo ${name}…`);
       try {
         const data = await readWorkbookFile(name, buffer);
@@ -191,7 +162,7 @@ export default function App() {
         console.error(e);
         setSaveState('');
         notify(`No se pudo abrir "${name}": ${(e as Error).message}`, 'error');
-      }
+      } finally {setOpening(false);}
     },
     [switchTo, notify],
   );
@@ -209,22 +180,11 @@ export default function App() {
     [openBuffer, notify],
   );
 
-  // Arranque: recuperar el último documento y atender archivos abiertos desde el sistema.
+  // Arranque limpio. Solo se abre un archivo si el sistema lo entrega expresamente.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      let restored = false;
-      try {
-        const id = await getKv<string>('lastDoc');
-        const loaded = id ? await loadDoc(id) : null;
-        if (loaded && !cancelled) {
-          await switchTo(Workbook.fromData(loaded.data), loaded.meta, loaded.meta.unsaved ? -1 : 0, false);
-          restored = true;
-        }
-      } catch (e) {
-        console.error(e);
-      }
-      if (!restored && !cancelled) await newDocument();
+      if (!cancelled) await newDocument();
       window.launchQueue?.setConsumer((params) => {
         const h = params.files[0];
         if (h) void openHandle(h);
@@ -265,7 +225,6 @@ export default function App() {
     window.setTimeout(() => gridRef.current?.focus(), 0);
   }, []);
 
-  const dirty = !!wb && wb.docVersion !== diskVersion;
   useEffect(() => {
     if (doc) document.title = `${dirty ? '• ' : ''}${doc.title} — ZCalc`;
   }, [doc, dirty]);
@@ -283,38 +242,45 @@ export default function App() {
 
   const writeTo = useCallback(
     async (handle: FileSystemFileHandle, format: SaveFormat) => {
+      if(savingRef.current) return;
       const w = wbRef.current!;
       if (w.edit) w.commitEdit('none');
-      setSaveState('Guardando…');
-      const buf = await writeWorkbookFile(w, format);
-      await writeHandle(handle, buf);
       const v = w.docVersion;
-      diskRef.current = v;
-      setDiskVersion(v);
       const meta: DocMeta = { ...docRef.current!, handle, format, title: baseName(handle.name), updatedAt: Date.now(), unsaved: false };
-      docRef.current = meta;
-      setDoc(meta);
-      await updateDocMeta(meta);
-      setSaveState(`Guardado en ${handle.name}`);
-      warnFormat(format);
+      const snapshot=w.toData();
+      savingRef.current=true;
+      setSaving(true);
+      try {
+        setSaveState('Guardando…');
+        const buf = await writeWorkbookFile(w, format);
+        await writeHandle(handle, buf);
+        await saveDoc(meta,snapshot).catch(()=>notify('Archivo guardado. No se pudo actualizar la lista de recientes.','error'));
+        diskRef.current = v;
+        setDiskVersion(v);
+        docRef.current = meta;
+        setDoc(meta);
+        setSaveState(`Guardado en ${handle.name}`);
+        warnFormat(format);
+      } finally { savingRef.current=false; setSaving(false); }
     },
-    [warnFormat],
+    [warnFormat,notify],
   );
 
   const saveAs = useCallback(async () => {
     const d = docRef.current!;
     const format = d.format ?? 'xlsx';
-    if (!hasFileSystemAccess()) {
+    if (!hasFileSystemAccess() || typeof window.showSaveFilePicker!=='function') {
       setDialog({ kind: 'saveAs' });
       return;
     }
+    setPickingFile(true);
     try {
       const r = await saveAsDialog(`${d.title}${SAVE_FORMATS[format].ext}`, format);
       if (r) await writeTo(r.handle, r.format);
     } catch (e) {
       setSaveState('');
       notify(`No se pudo guardar: ${(e as Error).message}`, 'error');
-    }
+    } finally {setPickingFile(false);}
   }, [writeTo, notify]);
 
   const save = useCallback(async () => {
@@ -331,21 +297,33 @@ export default function App() {
 
   const downloadAs = useCallback(
     async (name: string, format: SaveFormat) => {
+      if(savingRef.current) return;
       const w = wbRef.current!;
-      if (w.edit) w.commitEdit('none');
-      const buf = await writeWorkbookFile(w, format);
-      const file = name.toLowerCase().endsWith(SAVE_FORMATS[format].ext) ? name : `${name}${SAVE_FORMATS[format].ext}`;
-      downloadFile(file, buf, SAVE_FORMATS[format].mime);
-      diskRef.current = w.docVersion;
-      setDiskVersion(w.docVersion);
-      const meta: DocMeta = { ...docRef.current!, title: baseName(file), format, updatedAt: Date.now(), unsaved: false };
-      docRef.current = meta;
-      setDoc(meta);
-      await updateDocMeta(meta);
-      setSaveState(`Descargado ${file}`);
-      warnFormat(format);
+      try {
+        if (w.edit) w.commitEdit('none');
+        const v=w.docVersion;
+        const snapshot=w.toData();
+        const file = name.toLowerCase().endsWith(SAVE_FORMATS[format].ext) ? name : `${name}${SAVE_FORMATS[format].ext}`;
+        const meta: DocMeta = { ...docRef.current!, handle:undefined, title: baseName(file), format, updatedAt: Date.now(), unsaved: false };
+        savingRef.current=true;
+        setSaving(true);
+        setSaveState('Preparando descarga…');
+        const buf = await writeWorkbookFile(w, format);
+        downloadFile(file, buf, SAVE_FORMATS[format].mime);
+        await saveDoc(meta,snapshot).catch(()=>notify('Descarga preparada. No se pudo actualizar la lista de recientes.','error'));
+        diskRef.current = v;
+        setDiskVersion(v);
+        docRef.current = meta;
+        setDoc(meta);
+        setSaveState(`Descargado ${file}`);
+        warnFormat(format);
+      } catch(error) {
+        if(error instanceof ValidationError) setDialog({kind:'invalid',error});
+        else notify(`No se pudo guardar: ${(error as Error).message}`,'error');
+        setSaveState('Sin guardar');
+      } finally { savingRef.current=false; setSaving(false); }
     },
-    [warnFormat],
+    [warnFormat,notify],
   );
 
   // ---------- Acciones ----------
@@ -388,16 +366,17 @@ export default function App() {
           break;
         case 'open':
           void (async () => {
+            setPickingFile(true);
             try {
               const f = await openFileDialog();
               if (f) await openBuffer(f.name, f.buffer, f.handle);
             } catch (e) {
               notify((e as Error).message, 'error');
-            }
+            } finally {setPickingFile(false);}
           })();
           break;
         case 'recent':
-          void flushAutosave().then(async () => setDialog({ kind: 'recent', docs: await listDocs() }));
+          void listDocs().then(docs=>setDialog({kind:'recent',docs}));
           break;
         case 'save':
           void save();
@@ -648,7 +627,7 @@ export default function App() {
           break;
       }
     },
-    [act, newDocument, openBuffer, notify, flushAutosave, save, saveAs, installEvt],
+    [act, newDocument, openBuffer, notify, save, saveAs, installEvt],
   );
 
   // ---------- Atajos ----------
@@ -909,6 +888,7 @@ export default function App() {
   };
 
   const closeDialog = () => {
+    if(dialog?.kind==='discard') dialog.answer(false);
     setDialog(null);
     window.setTimeout(() => gridRef.current?.focus(), 0);
   };
@@ -960,13 +940,24 @@ export default function App() {
           })
         }
       />
-      <StatusBar wb={wb} zoom={zoom} onZoom={setZoom} saveState={saveState} />
+      <StatusBar wb={wb} zoom={zoom} onZoom={setZoom}
+        saveState={saving ? saveState : dirty ? 'Cambios sin guardar' : saveState} />
 
       {ctxMenu && <MenuList items={contextItems(ctxMenu.kind)} x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} className="context" />}
       {ctxMenu && <div className="ctx-catcher" onMouseDown={() => setCtxMenu(null)} onContextMenu={(e) => { e.preventDefault(); setCtxMenu(null); }} />}
 
       {dialog?.kind === 'prompt' && <PromptDialog {...dialog} onClose={closeDialog} />}
       {dialog?.kind === 'confirm' && <ConfirmDialog {...dialog} onClose={closeDialog} />}
+      {dialog?.kind === 'discard' && <Modal title="Cambios sin guardar" onClose={closeDialog} footer={<>
+        <button type="button" onClick={closeDialog}>Cancelar</button>
+        <button type="button" className="primary danger" onClick={()=>{
+          dialog.answer(true);
+          setDialog(null);
+        }}>Descartar y continuar</button>
+      </>}>
+        <p>Los cambios no guardados se perderán. ¿Querés continuar?</p>
+        <p className="hint">Guardá el archivo antes de cerrar. Al abrir ZCalc nuevamente, la planilla estará vacía.</p>
+      </Modal>}
       {dialog?.kind === 'saveAs' && <SaveAsDialog initialName={doc.title} initialFormat={doc.format ?? 'xlsx'} onSave={(n, f) => void downloadAs(n, f)} onClose={closeDialog} />}
       {dialog?.kind === 'cond' && <CondFormatDialog wb={wb} act={act} onClose={closeDialog} />}
       {dialog?.kind === 'names' && <NamesDialog wb={wb} act={act} onClose={closeDialog} />}
@@ -1000,15 +991,11 @@ export default function App() {
         />
       )}
 
-      {needRefresh && (
-        <div className="update-banner" role="alert">
-          Hay una versión nueva de ZCalc.
-          <button type="button" className="primary" onClick={() => void flushAutosave().then(() => updateServiceWorker(true))}>
-            Actualizar
-          </button>
-          <button type="button" onClick={() => setNeedRefresh(false)}>
-            Más tarde
-          </button>
+      {updateReady && (
+        <div className="update-banner" role="status" aria-label="Actualización automática">
+          {restarting ? 'Actualizando ZCalc…' : dirty || wb.edit || saving
+            ? 'Actualización lista. Se aplicará automáticamente al guardar tus cambios o en la próxima apertura.'
+            : 'Actualizando ZCalc automáticamente…'}
         </div>
       )}
       <div className="toasts" aria-live="polite">

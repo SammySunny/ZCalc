@@ -16,7 +16,7 @@ Excel y LibreOffice Calc.
   condicional (comparaciones, texto, escala de colores), inmovilizar paneles, ancho/alto y autoajuste.
 - Varias hojas: insertar, duplicar, renombrar, mover y eliminar.
 - Archivos: abrir y guardar **.xlsx** (con formato), **.ods** y **.csv**; abrir también .xls y .xlsb.
-  Imprimir o exportar a **PDF**. Autoguardado en el dispositivo y lista de documentos recientes.
+  Imprimir o exportar a **PDF**. Lista de copias de archivos abiertos/guardados en documentos recientes.
 - Buscar y reemplazar, Ir a, zoom, estadísticas de la selección en la barra de estado.
 - **Datos:** ordenar por varios criterios, filtros por valores o condiciones, validación (listas desplegables,
   enteros, decimales, fechas y longitud del texto), quitar duplicados, ocultar y mostrar filas/columnas.
@@ -46,10 +46,23 @@ se abre directamente; de lo contrario, aparece una guía adaptada al dispositivo
 
 La disponibilidad de instalación depende del navegador y del sistema. La página no puede forzarla.
 En navegadores sin acceso directo al sistema de archivos, *Guardar* descarga el archivo.
-Los documentos del autoguardado pertenecen al navegador y perfil usados: guardá tus archivos para trasladarlos
-a otro navegador.
+Las copias de Recientes pertenecen al navegador y perfil usados: guardá tus archivos para trasladarlos
+a otro navegador. Los cambios nuevos sin guardar no se conservan al cerrar.
 
 Los documentos se guardan solo en el dispositivo: nada se envía a ningún servidor.
+
+### Apertura y cierre
+
+- Cada apertura (app instalada o pestaña) empieza con una **planilla vacía**. La excepción es abrir
+  expresamente un archivo desde el sistema operativo o desde Recientes.
+- Se avisa al cerrar, recargar o abandonar la página si hay cambios sin guardar, incluido texto que todavía
+  se está escribiendo. **Cancelar** conserva la ventana; confirmar descarta los cambios pendientes.
+- El diálogo de cierre y sus botones son del navegador: la web no puede personalizar su texto.
+  Requiere interacción previa y no está garantizado cuando un celular o el sistema termina el proceso.
+  Guardá antes de salir; no hay autoguardado de borradores nuevos.
+- **Recientes** mantiene la copia al abrir/guardar, no las ediciones posteriores sin guardar. Los borradores
+  anteriores a esta versión no se eliminan, pero ya no se restauran automáticamente.
+- Al cambiar de documento dentro de ZCalc, un diálogo propio permite descartar o cancelar si hay cambios.
 
 ### En celulares
 
@@ -91,8 +104,8 @@ Las licencias de las fuentes incluidas están en `public/licenses/`.
   la barra de fórmulas y con Ctrl+Enter). Pegar/rellenar y borrar con Supr no verifican las reglas.
 - Para mostrar columnas o filas ocultas, seleccioná un rango que las incluya (también podés escribir
   `A:C` o `1:10` en el cuadro de nombres) y usá **Datos → Mostrar…**.
-- `.xlsx` conserva validaciones, criterios básicos de filtros y filas/columnas ocultas. El autoguardado
-  del navegador conserva todas estas opciones. `.ods` y `.csv` no conservan filtros ni validaciones.
+- `.xlsx` conserva validaciones, criterios básicos de filtros y filas/columnas ocultas.
+  `.ods` y `.csv` no conservan filtros ni validaciones.
 
 ## Desarrollo
 
@@ -120,7 +133,7 @@ Para usar el Chromium de Playwright en lugar de Google Chrome: `npx playwright i
 | `src/grid/` | Grilla en Canvas: geometría, dibujo, mouse, teclado y edición |
 | `src/ui/` | Menús, barra de herramientas, barra de fórmulas, pestañas, diálogos |
 | `src/io/` | Importar/exportar .xlsx (ExcelJS), .ods/.xls/.csv (SheetJS), impresión/PDF, archivos del disco |
-| `src/storage/` | Autoguardado y recientes en IndexedDB |
+| `src/storage/` | Copias de archivos abiertos/guardados y recientes en IndexedDB |
 | `tests/unit/`, `tests/e2e/` | Pruebas con Vitest y Playwright |
 
 ## Publicar en GitHub Pages
@@ -130,8 +143,15 @@ El repositorio es [SammySunny/ZCalc](https://github.com/SammySunny/ZCalc) y GitH
 pruebas unitarias y de punta a punta, compila y publica en https://sammysunny.github.io/ZCalc/.
 Los pull requests solo ejecutan las pruebas.
 
-Cuando se publica una versión nueva, la aplicación instalada muestra el aviso *Hay una versión nueva* y se
-actualiza al aceptar.
+Las actualizaciones se descargan y activan automáticamente. Se comprueban al abrir, cada 15 minutos con
+la app visible y al recuperar conexión o volver a ella. No hace falta pulsar Actualizar.
+Cada ventana se recarga automáticamente cuando está lista y no tiene cambios, edición, diálogos ni operaciones
+de archivos pendientes. Si hay trabajo sin guardar, el reinicio espera hasta guardarlo o hasta la siguiente apertura;
+una ventana limpia no fuerza el reinicio de otra con cambios. Es una recarga de la ventana web, no un reinicio
+forzado del proceso del navegador. No se puede buscar actualizaciones mientras la aplicación está cerrada.
+
+Al actualizar desde una versión anterior con actualización manual puede hacer falta recargar/reabrir una vez
+para comenzar a usar este comportamiento.
 
 ## Licencia
 

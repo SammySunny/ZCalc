@@ -320,7 +320,8 @@ export function RecentDialog(props: { docs: DocMeta[]; currentId: string; onOpen
   const fmtDate = (t: number) => new Date(t).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
   return (
     <Modal title="Documentos recientes" onClose={props.onClose} wide>
-      <p className="hint">Se guardan automáticamente en este navegador, también los que no guardaste en un archivo.</p>
+      <p className="hint">Copias de archivos abiertos o guardados. Los cambios nuevos sin guardar no se conservan al cerrar.
+        Los borradores de versiones anteriores siguen disponibles aquí, pero no se abren automáticamente.</p>
       <ul className="recent-list">
         {props.docs.map((d) => (
           <li key={d.id} className={d.id === props.currentId ? 'current' : ''}>

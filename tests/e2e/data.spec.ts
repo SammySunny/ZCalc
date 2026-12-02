@@ -32,7 +32,7 @@ test('ordenar desde el diálogo mueve filas, conserva fórmulas y permite deshac
   expect(await value(page,1,0)).toBe('Carla');
 });
 
-test('filtro oculta filas en pantalla, navegación y copia; se recupera al recargar',async ({page,context}) => {
+test('filtro oculta filas, navegación y copia; se conserva al guardar y abrir Recientes',async ({page,context}) => {
   await context.grantPermissions(['clipboard-read','clipboard-write']);
   await enter(page,'Nombre\tCiudad\nAna\tRosario\nBruno\tCórdoba\nCarla\tRosario\n');
   await page.keyboard.press('Control+Home');
@@ -52,8 +52,18 @@ test('filtro oculta filas en pantalla, navegación y copia; se recupera al recar
   await page.keyboard.press('Shift+ArrowDown');
   await page.keyboard.press('Control+c');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Ana\nCarla');
-  await expect(page.locator('.status-save')).toHaveText('Guardado en este dispositivo',{timeout:5000});
+  await page.evaluate(()=>Object.defineProperty(window,'showSaveFilePicker',{value:undefined,configurable:true}));
+  await page.keyboard.press('Control+s');
+  const download=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Descargar',exact:true}).click();
+  await download;
+  await expect(page.getByTestId('doc-title')).not.toContainText('•');
   await page.reload();
+  await expect(page.getByTestId('cell-editor')).toBeFocused();
+  expect(await value(page,0,0)).toBeNull();
+  await page.getByRole('menuitem',{name:'Archivo',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Recientes…',exact:true}).click();
+  await page.getByRole('dialog').locator('.recent-open').first().click();
   await expect(page.getByRole('button',{name:'Filtrar columna 2',exact:true})).toBeVisible();
   expect(await page.evaluate(() => [...(window as any).__zcalc.meta.filter.hidden])).toEqual([2]);
   await menu(page,'Borrar filtros');

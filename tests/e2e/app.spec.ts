@@ -185,12 +185,14 @@ test('guardar como .xlsx (descarga) y volver a abrir', async ({ page }) => {
   expect(await wbEval(page, (wb) => wb.getEditText(2, 1))).toBe('=B2*3');
 });
 
-test('autoguardado: al recargar se recupera el documento', async ({ page }) => {
+test('al confirmar salida los cambios sin guardar se descartan y se abre una planilla limpia', async ({ page }) => {
   await start(page);
   await typeCells(page, 'persistente\n');
-  await expect(page.locator('.status-save')).toHaveText('Guardado en este dispositivo', { timeout: 5000 });
+  await expect(page.locator('.status-save')).toHaveText('Cambios sin guardar');
+  page.once('dialog',async d=>{expect(d.type()).toBe('beforeunload');await d.accept();});
   await page.reload();
-  await expect.poll(() => wbEval(page, (wb) => wb.getValue(0, 0))).toBe('persistente');
+  await expect(page.getByTestId('cell-editor')).toBeFocused();
+  expect(await wbEval(page, (wb) => wb.getValue(0, 0))).toBeNull();
 });
 
 test('PWA: manifiesto y service worker', async ({ page }) => {

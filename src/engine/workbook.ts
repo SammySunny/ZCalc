@@ -233,7 +233,7 @@ export class Workbook {
   clipboard: InternalClipboard | null = null;
   /** Aumenta con cualquier cambio visible (para redibujar). */
   version = 0;
-  /** Aumenta solo cuando cambia el contenido del documento (para autoguardar). */
+  /** Aumenta al cambiar el documento; permite detectar cambios posteriores al último guardado. */
   docVersion = 0;
   private selections = new Map<number, Selection>();
   private tabAnchor: number | null = null;
