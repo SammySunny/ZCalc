@@ -33,6 +33,8 @@ import { InstallDialog } from './ui/InstallDialog';
 import { InstallNotice } from './ui/InstallNotice';
 import { useAutomaticUpdates } from './ui/useAutomaticUpdates';
 import { consumeInstallPrompt, installCompleted, pendingInstallPrompt, type NativeInstallPrompt } from './ui/nativeInstall';
+import { SHARE_ERRORS, takeSharedFiles } from './storage/shareInbox';
+import { SharedFilesDialog } from './ui/SharedFilesDialog';
 
 type DialogState =
   | { kind: 'prompt'; title: string; label: string; initial: string; hint?: string; onSubmit: (v: string) => void }
@@ -49,6 +51,7 @@ type DialogState =
   | { kind: 'filter'; col: number }
   | { kind: 'invalid'; error: ValidationError }
   | { kind: 'discard'; answer: (discard: boolean) => void }
+  | { kind: 'sharedFiles' }
   | null;
 
 interface Toast {
@@ -72,6 +75,9 @@ export default function App() {
   const [saving,setSaving]=useState(false);
   const [opening,setOpening]=useState(false);
   const [pickingFile,setPickingFile]=useState(false);
+  const [sharedFiles,setSharedFiles]=useState<File[]>([]);
+  const receivedShares=useRef(new Set<string>());
+  const startup=useRef(false);
   const [installEvt, setInstallEvt] = useState<NativeInstallPrompt | null>(pendingInstallPrompt);
   const [installed, setInstalled] = useState(() => isStandalone() || installCompleted());
   const [dragOver, setDragOver] = useState(false);
@@ -115,10 +121,10 @@ export default function App() {
 
   const switchTo = useCallback(
     async (next: Workbook, meta: DocMeta, disk: number, persist: boolean) => {
-      if(savingRef.current) { next.destroy(); notify('Esperá a que termine de guardarse el archivo.'); return; }
+      if(savingRef.current) { next.destroy(); notify('Esperá a que termine de guardarse el archivo.'); return false; }
       if(hasUnsavedChanges(wbRef.current,diskRef.current)) {
         const discard=await new Promise<boolean>(answer=>setDialog({kind:'discard',answer}));
-        if(!discard) { next.destroy(); return; }
+        if(!discard) { next.destroy(); return false; }
       }
       const old = wbRef.current;
       wbRef.current = next;
@@ -134,6 +140,7 @@ export default function App() {
       }
       if (old && old !== next) window.setTimeout(() => old.destroy(), 1000);
       window.setTimeout(() => gridRef.current?.focus(), 0);
+      return true;
     },
     [notify],
   );
@@ -152,16 +159,51 @@ export default function App() {
         const next = Workbook.fromData(data);
         const fmt = formatFromName(name);
         const meta: DocMeta = { id: newDocId(), title: baseName(name), updatedAt: Date.now(), handle: fmt ? handle : undefined, format: fmt ?? undefined };
-        await switchTo(next, meta, 0, true);
+        const opened=await switchTo(next, meta, 0, true);
+        if(!opened) return false;
         if (!fmt) notify('Archivo importado. Al guardar se creará un archivo nuevo (.xlsx, .ods o .csv).');
+        return true;
       } catch (e) {
         console.error(e);
         setSaveState('');
         notify(`No se pudo abrir "${name}": ${(e as Error).message}`, 'error');
+        return false;
       } finally {setOpening(false);}
     },
     [switchTo, notify],
   );
+
+  const receiveShare=useCallback(async(target:string)=>{
+    const url=new URL(target,window.location.href);
+    const base=new URL(import.meta.env.BASE_URL,window.location.origin);
+    if(url.origin!==base.origin || url.pathname!==base.pathname) return;
+    const id=url.searchParams.get('share');
+    const error=url.searchParams.get('share-error');
+    if(!id && !error) return;
+    const key=id ?? `error:${error}`;
+    if(receivedShares.current.has(key)) return;
+    receivedShares.current.add(key);
+    const current=new URL(window.location.href);
+    if(current.searchParams.get('share')===id || current.searchParams.get('share-error')===error) {
+      current.searchParams.delete('share');
+      current.searchParams.delete('share-error');
+      history.replaceState(history.state,'',current);
+    }
+    if(error) {notify(SHARE_ERRORS[error] ?? SHARE_ERRORS.storage,'error');return;}
+    setOpening(true);
+    try {
+      const files=await takeSharedFiles(id!);
+      if(!files?.length) {notify(SHARE_ERRORS.expired,'error');return;}
+      // No restaurar el último libro: este envío es una solicitud explícita del usuario.
+      if(files.length===1 && !hasUnsavedChanges(wbRef.current,diskRef.current) && !savingRef.current) {
+        const file=files[0];
+        if(await openBuffer(file.name,await file.arrayBuffer())) return;
+      }
+      setSharedFiles(previous=>[...previous,...files]);
+      setDialog({kind:'sharedFiles'});
+    } catch {notify(SHARE_ERRORS.storage,'error');}
+    finally {setOpening(false);}
+  },[notify,openBuffer]);
 
   const openHandle = useCallback(
     async (handle: FileSystemFileHandle) => {
@@ -178,17 +220,19 @@ export default function App() {
 
   // Arranque limpio. Solo se abre un archivo si el sistema lo entrega expresamente.
   useEffect(() => {
-    let cancelled = false;
+    if(startup.current) return;
+    startup.current=true;
     (async () => {
-      if (!cancelled) await newDocument();
+      setOpening(true);
+      await newDocument();
+      await receiveShare(window.location.href);
+      setOpening(false);
       window.launchQueue?.setConsumer((params) => {
         const h = params.files[0];
         if (h) void openHandle(h);
+        else if(params.targetURL) void receiveShare(params.targetURL);
       });
     })();
-    return () => {
-      cancelled = true;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -376,6 +420,9 @@ export default function App() {
           break;
         case 'recent':
           void listDocs().then(docs=>setDialog({kind:'recent',docs}));
+          break;
+        case 'sharedFiles':
+          setDialog({kind:'sharedFiles'});
           break;
         case 'save':
           void save();
@@ -717,6 +764,7 @@ export default function App() {
         { label: 'Nuevo', onSelect: () => run('new') },
         { label: 'Abrir…', shortcut: 'Ctrl+O', onSelect: () => run('open') },
         { label: 'Recientes…', onSelect: () => run('recent') },
+        ...(sharedFiles.length ? [{label:`Archivos compartidos (${sharedFiles.length})…`,onSelect:()=>run('sharedFiles')}] : []),
         sep,
         { label: 'Guardar', shortcut: 'Ctrl+S', onSelect: () => run('save') },
         { label: 'Guardar como…', shortcut: 'Ctrl+Mayús+S', onSelect: () => run('saveAs') },
@@ -961,6 +1009,14 @@ export default function App() {
         <p>Los cambios no guardados se perderán. ¿Querés continuar?</p>
         <p className="hint">Guardá el archivo antes de cerrar. Al abrir ZCalc nuevamente, la planilla estará vacía.</p>
       </Modal>}
+      {dialog?.kind==='sharedFiles' && <SharedFilesDialog files={sharedFiles} onClose={closeDialog}
+        onDiscard={()=>{setSharedFiles([]);closeDialog();}}
+        onOpen={file=>{
+          setDialog(null);
+          void file.arrayBuffer().then(buffer=>openBuffer(file.name,buffer)).then(opened=>{
+            if(opened) setSharedFiles(files=>files.filter(item=>item!==file));
+          }).catch(()=>notify('No se pudo leer el archivo compartido.','error'));
+        }} />}
       {dialog?.kind === 'saveAs' && <SaveAsDialog initialName={doc.title} initialFormat={doc.format ?? 'xlsx'} onSave={(n, f) => void downloadAs(n, f)} onClose={closeDialog} />}
       {dialog?.kind === 'cond' && <CondFormatDialog wb={wb} act={act} onClose={closeDialog} />}
       {dialog?.kind === 'names' && <NamesDialog wb={wb} act={act} onClose={closeDialog} />}

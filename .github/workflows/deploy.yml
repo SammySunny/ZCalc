@@ -27,6 +27,7 @@ jobs:
         run: |
           npm run typecheck
           npm test
+          python3 tests/linux_launcher_test.py
       - name: Pruebas de punta a punta (Chromium y Firefox)
         run: |
           npx playwright install --with-deps chromium firefox

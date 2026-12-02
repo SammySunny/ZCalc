@@ -54,6 +54,53 @@ En navegadores sin acceso directo al sistema de archivos, *Guardar* descarga el 
 Las copias de Recientes pertenecen al navegador y perfil usados: guardá tus archivos para trasladarlos
 a otro navegador. Los cambios nuevos sin guardar no se conservan al cerrar.
 
+### Compartir archivos desde Android
+
+Con ZCalc instalada desde Chrome, en un gestor de archivos o aplicación que comparta documentos:
+seleccioná `.xls`, `.xlsx`, `.ods`, `.csv`, `.tsv` o `.txt` → **Compartir → ZCalc**.
+Esto es una opción de **Compartir**, no un registro universal en «Abrir con».
+Chrome/Android decide cuándo actualizar el registro de la app instalada. Si ZCalc no aparece, abrila con
+conexión y cerrala/abrila nuevamente. Si sigue sin aparecer, guardá primero tus documentos y probá
+reinstalar la PWA. No se garantiza esta integración en Firefox, iOS o accesos directos que no sean una PWA.
+
+El POST de recepción se procesa en el service worker local y no se envía a GitHub. Se aceptan hasta 10 archivos,
+20 MB por archivo y 50 MB en total. La bandeja temporal guarda como máximo tres envíos y descarta los vencidos
+(una hora) cuando se usa. Cada envío se consume una sola vez. Si llegan varios archivos, podés elegir y
+volver a los restantes desde **Archivo → Archivos compartidos** durante esa sesión. No se reemplaza trabajo
+sin guardar sin confirmarlo. Después de abrir un compartido, la siguiente apertura normal vuelve a estar vacía.
+
+### Manjaro / i3: rofi y dmenu
+
+Una PWA instalada por Chrome suele registrar un `.desktop`, pero no un comando de terminal:
+`rofi -show drun` busca aplicaciones y `rofi -show run` / `dmenu_run` buscan comandos en `PATH`.
+
+Descargá [install-zcalc.py](https://sammysunny.github.io/ZCalc/linux/install-zcalc.py), revisalo y ejecutá:
+
+```bash
+python3 install-zcalc.py
+```
+
+No necesita sudo. Reutiliza el `.desktop` de ZCalc creado por Chrome, conservando su perfil.
+Si hay varios perfiles, indicá cuál con `--desktop /ruta/al/acceso.desktop`.
+Si no encuentra una PWA instalada, crea una ventana `Chrome --app` con el sitio (no equivale a instalar la PWA).
+Genera exclusivamente:
+
+- `~/.local/bin/zcalc`, para `dmenu_run` y `rofi -show run`.
+- `${XDG_DATA_HOME:-~/.local/share}/applications/zcalc-launcher.desktop`, para `rofi -show drun`.
+
+No modifica el navegador predeterminado, asociaciones MIME, perfiles de shell ni atajos de i3.
+Para `dmenu`, `~/.local/bin` debe estar en el `PATH` **de la sesión i3**, no solo de una terminal:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Agregá esa línea al archivo de inicio que realmente cargue tu sesión y volvé a iniciar sesión.
+Si la lista de dmenu quedó vieja, podés quitar únicamente `~/.cache/dmenu_run`.
+Para deshacer esta integración sin desinstalar la PWA: `python3 install-zcalc.py --uninstall`.
+Este lanzador no acepta archivos como argumentos; abrilos desde ZCalc o desde la asociación registrada
+por Chrome en los sistemas que soporten `file_handlers`.
+
 Los documentos se guardan solo en el dispositivo: nada se envía a ningún servidor.
 
 ### Apertura y cierre
@@ -120,6 +167,7 @@ Requiere Node.js 22 o superior.
 npm install
 npm run dev          # servidor de desarrollo en http://localhost:5173
 npm test             # pruebas unitarias (motor, archivos, formato)
+python3 tests/linux_launcher_test.py # instalación Linux aislada en directorios temporales
 npm run build        # compilación de producción en dist/
 npm run test:e2e     # pruebas de punta a punta con Google Chrome (usa dist/)
 npx playwright install firefox

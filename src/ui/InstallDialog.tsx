@@ -32,6 +32,16 @@ export function InstallDialog({onClose,onInstall,canPrompt}:{onClose:()=>void;on
     }}>Copiar enlace</button>
     <p className="hint" role="status">{message}</p>
     {guide.links?.map(link=><p key={link.href}><a href={link.href} target="_blank" rel="noopener noreferrer">{link.label} ↗</a></p>)}
+    {environment.platform==='linux' && <section>
+      <h3>Integración con rofi y dmenu (i3)</h3>
+      <p>El instalador por usuario agrega un acceso ZCalc para <code>rofi -show drun</code> y un comando
+        <code> zcalc</code> para <code>dmenu_run</code> o <code>rofi -show run</code>.
+        Reutiliza el acceso de Chrome si ya instalaste la app.</p>
+      <p><a href={`${import.meta.env.BASE_URL}linux/install-zcalc.py`} download="install-zcalc.py">Descargar integración para Linux</a></p>
+      <p className="hint">Revisá el archivo y ejecutalo con <code>python3 install-zcalc.py</code>, sin sudo.
+        No cambia tu configuración de i3, PATH ni aplicaciones predeterminadas. Si ~/.local/bin no está
+        en el PATH de la sesión, muestra cómo agregarlo. Para quitarlo: <code>python3 install-zcalc.py --uninstall</code>.</p>
+    </section>}
     <p className="hint">Los documentos siguen guardándose en el navegador y perfil donde trabajás: abrir otro navegador no los traslada. Guardá tus archivos antes de cambiar. Sin conexión funciona después de la primera carga completa; instalar no reemplaza una copia de seguridad de tus archivos.</p>
   </Modal>;
 }
