@@ -2,6 +2,7 @@ import { CondEvaluator } from '../engine/condformat';
 import { isRowHidden, mergeAt } from '../engine/sheetMeta';
 import { DEFAULT_COL_WIDTH, DEFAULT_FONT, DEFAULT_FONT_SIZE, DEFAULT_ROW_HEIGHT, type BorderSide } from '../engine/types';
 import type { Workbook } from '../engine/workbook';
+import { fontStack } from '../ui/fonts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -31,7 +32,7 @@ function sheetHtml(wb: Workbook, index: number, grid: boolean): string {
       const s = wb.styleAt(r, c, index);
       const cs = d.kind !== 'empty' ? cond.styleFor(index, r, c, wb.getValue(r, c, index), d.text) : null;
       const css: string[] = [];
-      if (s.fontFamily) css.push(`font-family:'${s.fontFamily}'`);
+      if (s.fontFamily) css.push(`font-family:${fontStack(s.fontFamily)}`);
       if (s.fontSize) css.push(`font-size:${s.fontSize}pt`);
       if (s.bold || cs?.bold) css.push('font-weight:bold');
       if (s.italic) css.push('font-style:italic');
@@ -49,7 +50,7 @@ function sheetHtml(wb: Workbook, index: number, grid: boolean): string {
         const b = borderCss(s.border?.[side]);
         if (b) css.push(`border-${side}:${b}`);
       }
-      tds.push(`<td${span} style="${css.join(';')}">${esc(d.text)}</td>`);
+      tds.push(`<td${span} style="${esc(css.join(';')).replace(/"/g,'&quot;')}">${esc(d.text)}</td>`);
     }
     body.push(`<tr style="height:${meta.rowHeights.get(r) ?? DEFAULT_ROW_HEIGHT}px">${tds.join('')}</tr>`);
   }
@@ -59,9 +60,18 @@ function sheetHtml(wb: Workbook, index: number, grid: boolean): string {
 export function buildPrintHtml(wb: Workbook, opts: { allSheets: boolean; grid: boolean; title: string }): string {
   const indexes = opts.allSheets ? wb.sheets.map((_, i) => i) : [wb.active];
   const sections = indexes.map((i) => `<section>${sheetHtml(wb, i, opts.grid)}</section>`).join('');
+  const faces: string[]=[];
+  if(typeof document!=='undefined') {
+    for(const sheet of Array.from(document.styleSheets)) {
+      try {
+        for(const rule of Array.from(sheet.cssRules)) if(rule.type===CSSRule.FONT_FACE_RULE) faces.push(rule.cssText);
+      } catch { /* las hojas de estilo externas pueden impedir leer cssRules */ }
+    }
+  }
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(opts.title)}</title><style>
+    ${faces.join('\n')}
     @page { margin: 12mm; }
-    body { font-family: '${DEFAULT_FONT}', Carlito, Arial, sans-serif; font-size: ${DEFAULT_FONT_SIZE}pt; margin: 0; }
+    body { font-family: ${fontStack(DEFAULT_FONT)}; font-size: ${DEFAULT_FONT_SIZE}pt; margin: 0; }
     h2 { font-size: 10pt; color: #555; margin: 0 0 4px; }
     section + section { page-break-before: always; }
     table { border-collapse: collapse; table-layout: fixed; }
@@ -85,8 +95,10 @@ export function printWorkbook(wb: Workbook, opts: { allSheets: boolean; grid: bo
   const cleanup = () => setTimeout(() => iframe.remove(), 1000);
   win.addEventListener('afterprint', cleanup);
   setTimeout(() => {
-    win.focus();
-    win.print();
-    cleanup();
+    void doc.fonts.ready.then(() => {
+      win.focus();
+      win.print();
+      cleanup();
+    });
   }, 150);
 }

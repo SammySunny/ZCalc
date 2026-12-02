@@ -45,6 +45,15 @@ Los nombres de función van en inglés (como se guardan en los .xlsx): `=SUM(A1:
 Los argumentos se pueden separar con coma o con punto y coma. El separador decimal es el punto.
 Las fechas se escriben `dd/mm/aaaa`.
 
+### Fuentes
+
+Se incluyen Carlito, Caladea, Arimo, Tinos, Cousine, Comic Neue, Roboto y Gelasio, con variantes normal,
+cursiva, negrita y negrita cursiva, para usarlas también sin conexión. Si falta una fuente del equipo,
+el selector indica su alternativa: por ejemplo Calibri → Carlito, Cambria → Caladea y Consolas → Cousine.
+El dibujo, el editor y la impresión usan la misma familia de reemplazo; los archivos guardados mantienen
+el nombre original elegido. No se distribuyen fuentes propietarias de Windows.
+Las licencias de las fuentes incluidas están en `public/licenses/`.
+
 ### Datos (fase 5)
 
 - **Datos → Ordenar…**: revisá que el rango incluya todas las columnas relacionadas. Podés agregar criterios

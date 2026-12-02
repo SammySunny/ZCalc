@@ -15,6 +15,7 @@ import {
 import type { Workbook } from '../engine/workbook';
 import type { Layout, Quadrant } from './layout';
 import { borderColor, GRID_THEMES, textColor, type GridTheme } from '../ui/theme';
+import { fontStack } from '../ui/fonts';
 
 export const REF_COLORS = ['#1a73e8', '#d93025', '#188038', '#9334e6', '#e37400', '#12b5cb', '#b31412', '#c5221f'];
 
@@ -29,7 +30,7 @@ export interface Overlay {
 export function fontFor(style: CellStyle, zoom: number): string {
   const px = ((style.fontSize ?? DEFAULT_FONT_SIZE) * 96) / 72 * zoom;
   const family = style.fontFamily ?? DEFAULT_FONT;
-  return `${style.italic ? 'italic ' : ''}${style.bold ? 'bold ' : ''}${px.toFixed(2)}px "${family}", Carlito, Calibri, Arial, sans-serif`;
+  return `${style.italic ? 'italic ' : ''}${style.bold ? 'bold ' : ''}${px.toFixed(2)}px ${fontStack(family)}`;
 }
 
 const wrapCache = new Map<string, string[]>();

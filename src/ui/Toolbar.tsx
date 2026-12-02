@@ -3,6 +3,7 @@ import { NUMBER_FORMATS } from '../engine/format';
 import type { BorderPreset, Workbook } from '../engine/workbook';
 import { Icons } from './icons';
 import { ColorPalette, Dropdown, type MenuItem } from './Menu';
+import { BUNDLED_FONTS, fontLabel, fontStack } from './fonts';
 
 export const FONTS = [
   'Arial',
@@ -22,6 +23,7 @@ export const FONTS = [
   'Times New Roman',
   'Trebuchet MS',
   'Verdana',
+  ...BUNDLED_FONTS.filter(f => !['Carlito','Roboto'].includes(f)),
 ];
 const SIZES = [6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
 
@@ -94,8 +96,8 @@ export function Toolbar({ wb, run, act, canInstall }: Props) {
         }}
       >
         {(FONTS.includes(font) ? FONTS : [font, ...FONTS]).map((f) => (
-          <option key={f} value={f} style={{ fontFamily: f }}>
-            {f}
+          <option key={f} value={f} style={{ fontFamily: fontStack(f) }}>
+            {fontLabel(f)}
           </option>
         ))}
       </select>

@@ -37,6 +37,13 @@ function sample(): Workbook {
 }
 
 describe('xlsx', () => {
+  it('conserva la fuente original en el archivo aunque la pantalla use una alternativa libre', async () => {
+    const wb=Workbook.empty();
+    wb.setCellInput(0,0,'Fuente de prueba');
+    wb.setStyleProp('fontFamily','Cambria');
+    const back=Workbook.fromData(await importXlsx(await exportXlsx(wb)));
+    expect(back.styleAt(0,0).fontFamily).toBe('Cambria');
+  });
   it('ExcelJS también reconoce las validaciones exportadas (comprobación independiente)', async () => {
     const {default: ExcelJS}=await import('exceljs');
     const wb=Workbook.empty();
