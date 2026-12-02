@@ -6,7 +6,7 @@ test('revisión visual', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('cell-editor')).toBeFocused();
   await page.evaluate(() => {
-    const wb = (window as unknown as { __webcalc: any }).__webcalc;
+    const wb = (window as unknown as { __zcalc: any }).__zcalc;
     const rows = [
       ['Región', 'Q1', 'Q2', 'Q3', 'Q4', 'Total', 'Variación'],
       ['Norte', 1200, 1350, 980, 1600, '=SUM(B2:E2)', '=E2/B2-1'],
@@ -51,6 +51,11 @@ test('revisión visual', async ({ page }) => {
     wb.selectRange({ r1: 1, c1: 1, r2: 4, c2: 4 });
   });
   await page.screenshot({ path: test.info().outputPath('1-formato.png') });
+  await page.getByTestId('theme-toggle').click();
+  await page.screenshot({ path: test.info().outputPath('1b-formato-oscuro.png') });
+  await page.getByTestId('fill-color').click();
+  await page.screenshot({ path: test.info().outputPath('1c-paleta-oscuro.png') });
+  await page.keyboard.press('Escape');
 
   await page.keyboard.press('Control+End');
   await page.keyboard.press('ArrowDown');
@@ -69,13 +74,15 @@ test('revisión visual', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Formato', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Formato condicional…' }).click();
   await page.screenshot({ path: test.info().outputPath('5-dialogo.png') });
+  await page.keyboard.press('Escape');
+  await page.getByTestId('theme-toggle').click();
 });
 
 test('rendimiento con 100.000 filas', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('cell-editor')).toBeFocused();
   const loadMs = await page.evaluate(() => {
-    const W = (window as unknown as { __webcalc: any }).__webcalc;
+    const W = (window as unknown as { __zcalc: any }).__zcalc;
     const t0 = performance.now();
     const cells: unknown[][] = [];
     for (let r = 0; r < 100_000; r++) cells.push([r, `Fila ${r}`, r * 1.5, `=A${r + 1}*C${r + 1}`]);

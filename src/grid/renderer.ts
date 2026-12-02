@@ -14,15 +14,10 @@ import {
 } from '../engine/types';
 import type { Workbook } from '../engine/workbook';
 import type { Layout, Quadrant } from './layout';
+import { borderColor, GRID_THEMES, textColor, type GridTheme } from '../ui/theme';
 
 export const REF_COLORS = ['#1a73e8', '#d93025', '#188038', '#9334e6', '#e37400', '#12b5cb', '#b31412', '#c5221f'];
 
-const ACCENT = '#1e6b45';
-const GRID_COLOR = '#e2e3e3';
-const HEADER_BG = '#f8f9fa';
-const HEADER_SEL_BG = '#d3e8dc';
-const HEADER_FULL_BG = '#1e6b45';
-const HEADER_LINE = '#c4c7c5';
 
 export interface Overlay {
   refs: FormulaRef[];
@@ -89,9 +84,9 @@ function lineWidth(b: BorderSide): number {
   return b.style === 'thick' ? 3 : b.style === 'medium' ? 2 : 1;
 }
 
-function strokeBorder(ctx: CanvasRenderingContext2D, b: BorderSide, x1: number, y1: number, x2: number, y2: number) {
+function strokeBorder(ctx: CanvasRenderingContext2D, t: GridTheme, b: BorderSide, x1: number, y1: number, x2: number, y2: number) {
   ctx.save();
-  ctx.strokeStyle = b.color;
+  ctx.strokeStyle = borderColor(t, b.color);
   const w = lineWidth(b);
   ctx.lineWidth = w;
   if (b.style === 'dashed') ctx.setLineDash([4, 2]);
@@ -114,14 +109,17 @@ function strokeBorder(ctx: CanvasRenderingContext2D, b: BorderSide, x1: number, 
 
 export class Renderer {
   private cond: CondEvaluator;
+  private t: GridTheme = GRID_THEMES.light;
 
   constructor(readonly wb: Workbook) {
     this.cond = new CondEvaluator(wb);
   }
 
-  draw(ctx: CanvasRenderingContext2D, L: Layout, ov: Overlay) {
+  draw(ctx: CanvasRenderingContext2D, L: Layout, ov: Overlay, theme: GridTheme = GRID_THEMES.light) {
+    this.t = theme;
+    const t = theme;
     ctx.save();
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = t.bg;
     ctx.fillRect(0, 0, L.viewW, L.viewH);
     for (const q of L.quadrants()) {
       ctx.save();
@@ -134,15 +132,15 @@ export class Renderer {
     }
     this.drawHeaders(ctx, L);
     if (L.freezeCols > 0) {
-      ctx.fillStyle = '#b0b4b8';
+      ctx.fillStyle = t.freezeLine;
       ctx.fillRect(L.headerW + L.frozenW - 1, 0, 2, L.viewH);
     }
     if (L.freezeRows > 0) {
-      ctx.fillStyle = '#b0b4b8';
+      ctx.fillStyle = t.freezeLine;
       ctx.fillRect(0, L.headerH + L.frozenH - 1, L.viewW, 2);
     }
     if (ov.resizeGuide) {
-      ctx.fillStyle = ACCENT;
+      ctx.fillStyle = t.accent;
       if (ov.resizeGuide.axis === 'col') ctx.fillRect(ov.resizeGuide.pos - 1, 0, 2, L.viewH);
       else ctx.fillRect(0, ov.resizeGuide.pos - 1, L.viewW, 2);
     }
@@ -158,7 +156,7 @@ export class Renderer {
     const used = wb.usedSize();
 
     if (meta.showGrid) {
-      ctx.fillStyle = GRID_COLOR;
+      ctx.fillStyle = this.t.grid;
       const top = qy(q.r0);
       const bottom = qy(q.r1 + 1);
       const left = qx(q.c0);
@@ -197,7 +195,7 @@ export class Renderer {
       const y = qy(m.r1);
       const w = qx(m.c2 + 1) - x;
       const h = qy(m.r2 + 1) - y;
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = this.t.bg;
       ctx.fillRect(x, y, w - 1, h - 1);
       this.drawCell(ctx, L, sheet, m.r1, m.c1, x, y, w, h, m.r1 < used.rows && m.c1 < used.cols, q, qx, borders, true);
     }
@@ -232,7 +230,7 @@ export class Renderer {
     if (display.text) {
       const st = cond?.bold ? { ...style, bold: true } : style;
       ctx.font = fontFor(st, L.zoom);
-      ctx.fillStyle = cond?.color ?? style.color ?? '#000000';
+      ctx.fillStyle = textColor(this.t, cond?.color ?? style.color, fill);
       const pad = 3 * L.zoom;
       const defaultAlign = display.kind === 'number' ? 'right' : display.kind === 'bool' || display.kind === 'error' ? 'center' : 'left';
       const align = style.hAlign ?? defaultAlign;
@@ -308,11 +306,12 @@ export class Renderer {
     }
     const b = style.border;
     if (b) {
+      const t = this.t;
       borders.push(() => {
-        if (b.top) strokeBorder(ctx, b.top, x - 1, y - 1, x + w - 1, y - 1);
-        if (b.bottom) strokeBorder(ctx, b.bottom, x - 1, y + h - 1, x + w - 1, y + h - 1);
-        if (b.left) strokeBorder(ctx, b.left, x - 1, y - 1, x - 1, y + h - 1);
-        if (b.right) strokeBorder(ctx, b.right, x + w - 1, y - 1, x + w - 1, y + h - 1);
+        if (b.top) strokeBorder(ctx, t, b.top, x - 1, y - 1, x + w - 1, y - 1);
+        if (b.bottom) strokeBorder(ctx, t, b.bottom, x - 1, y + h - 1, x + w - 1, y + h - 1);
+        if (b.left) strokeBorder(ctx, t, b.left, x - 1, y - 1, x - 1, y + h - 1);
+        if (b.right) strokeBorder(ctx, t, b.right, x + w - 1, y - 1, x + w - 1, y + h - 1);
       });
     }
   }
@@ -366,7 +365,8 @@ export class Renderer {
     const R = rect(r);
     const a = mergeAt(wb.meta, sel.active.row, sel.active.col) ?? { r1: sel.active.row, c1: sel.active.col, r2: sel.active.row, c2: sel.active.col };
     const A = rect(a);
-    ctx.fillStyle = 'rgba(30, 107, 69, 0.12)';
+    const t = this.t;
+    ctx.fillStyle = t.selFill;
     const multi = r.r1 !== a.r1 || r.r2 !== a.r2 || r.c1 !== a.c1 || r.c2 !== a.c2;
     if (multi) {
       ctx.fillRect(R.x, R.y, R.w, A.y - R.y);
@@ -374,7 +374,7 @@ export class Renderer {
       ctx.fillRect(R.x, A.y, A.x - R.x, A.h);
       ctx.fillRect(A.x + A.w, A.y, R.x + R.w - (A.x + A.w), A.h);
     }
-    ctx.strokeStyle = ACCENT;
+    ctx.strokeStyle = t.accent;
     ctx.lineWidth = 2;
     ctx.strokeRect(R.x, R.y, R.w - 1, R.h - 1);
     if (multi) {
@@ -382,16 +382,16 @@ export class Renderer {
       ctx.strokeRect(A.x + 1.5, A.y + 1.5, A.w - 4, A.h - 4);
     }
     if (!wb.edit && r.r2 < MAX_ROWS - 1 && r.c2 < MAX_COLS - 1) {
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = t.bg;
       ctx.fillRect(R.x + R.w - 5, R.y + R.h - 5, 8, 8);
-      ctx.fillStyle = ACCENT;
+      ctx.fillStyle = t.accent;
       ctx.fillRect(R.x + R.w - 4, R.y + R.h - 4, 6, 6);
     }
 
     const cb = wb.clipboard;
     if (cb && cb.hfSheet === wb.meta.hfId) {
       const C = rect(cb.range);
-      ctx.strokeStyle = ACCENT;
+      ctx.strokeStyle = t.accent;
       ctx.lineWidth = 2;
       ctx.setLineDash([5, 3]);
       ctx.strokeRect(C.x, C.y, C.w - 1, C.h - 1);
@@ -399,7 +399,7 @@ export class Renderer {
     }
     if (ov.fillPreview) {
       const F = rect(ov.fillPreview);
-      ctx.strokeStyle = '#5f6368';
+      ctx.strokeStyle = t.fillPreview;
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
       ctx.strokeRect(F.x + 0.5, F.y + 0.5, F.w - 2, F.h - 2);
@@ -409,6 +409,7 @@ export class Renderer {
 
   private drawHeaders(ctx: CanvasRenderingContext2D, L: Layout) {
     const wb = this.wb;
+    const t = this.t;
     const sel = wb.selection.range;
     const fullCols = sel.r1 === 0 && sel.r2 === MAX_ROWS - 1;
     const fullRows = sel.c1 === 0 && sel.c2 === MAX_COLS - 1;
@@ -425,7 +426,7 @@ export class Renderer {
       rowBands.set(`${q.y}`, q);
     }
 
-    ctx.fillStyle = HEADER_BG;
+    ctx.fillStyle = t.headerBg;
     ctx.fillRect(0, 0, L.viewW, L.headerH);
     ctx.fillRect(0, 0, L.headerW, L.viewH);
 
@@ -439,16 +440,16 @@ export class Renderer {
         const w = L.cols.sizeOf(c);
         const inSel = c >= sel.c1 && c <= sel.c2;
         if (inSel) {
-          ctx.fillStyle = fullCols ? HEADER_FULL_BG : HEADER_SEL_BG;
+          ctx.fillStyle = fullCols ? t.headerFullBg : t.headerSelBg;
           ctx.fillRect(x, 0, w, L.headerH);
         }
-        ctx.fillStyle = HEADER_LINE;
+        ctx.fillStyle = t.headerLine;
         ctx.fillRect(x + w - 1, 0, 1, L.headerH);
-        ctx.fillStyle = inSel && fullCols ? '#ffffff' : inSel ? ACCENT : '#444746';
+        ctx.fillStyle = inSel && fullCols ? t.headerFullText : inSel ? t.headerSelText : t.headerText;
         if (w > 8) ctx.fillText(colToName(c), x + w / 2, L.headerH / 2 + 1);
       }
       if (sel.c1 <= q.c1 && sel.c2 >= q.c0) {
-        ctx.fillStyle = ACCENT;
+        ctx.fillStyle = t.accent;
         const x1 = L.headerW + L.cols.offsetOf(Math.max(sel.c1, q.c0)) - q.scrollX;
         const x2 = L.headerW + L.cols.offsetOf(Math.min(sel.c2, q.c1) + 1) - q.scrollX;
         ctx.fillRect(x1, L.headerH - 2, x2 - x1, 2);
@@ -465,28 +466,28 @@ export class Renderer {
         const h = L.rows.sizeOf(r);
         const inSel = r >= sel.r1 && r <= sel.r2;
         if (inSel) {
-          ctx.fillStyle = fullRows ? HEADER_FULL_BG : HEADER_SEL_BG;
+          ctx.fillStyle = fullRows ? t.headerFullBg : t.headerSelBg;
           ctx.fillRect(0, y, L.headerW, h);
         }
-        ctx.fillStyle = HEADER_LINE;
+        ctx.fillStyle = t.headerLine;
         ctx.fillRect(0, y + h - 1, L.headerW, 1);
-        ctx.fillStyle = inSel && fullRows ? '#ffffff' : inSel ? ACCENT : '#444746';
+        ctx.fillStyle = inSel && fullRows ? t.headerFullText : inSel ? t.headerSelText : t.headerText;
         if (h > 8) ctx.fillText(String(r + 1), L.headerW / 2, y + h / 2 + 1);
       }
       if (sel.r1 <= q.r1 && sel.r2 >= q.r0) {
-        ctx.fillStyle = ACCENT;
+        ctx.fillStyle = t.accent;
         const y1 = L.headerH + L.rows.offsetOf(Math.max(sel.r1, q.r0)) - q.scrollY;
         const y2 = L.headerH + L.rows.offsetOf(Math.min(sel.r2, q.r1) + 1) - q.scrollY;
         ctx.fillRect(L.headerW - 2, y1, 2, y2 - y1);
       }
       ctx.restore();
     }
-    ctx.fillStyle = HEADER_LINE;
+    ctx.fillStyle = t.headerLine;
     ctx.fillRect(0, L.headerH - 1, L.viewW, 1);
     ctx.fillRect(L.headerW - 1, 0, 1, L.viewH);
-    ctx.fillStyle = HEADER_BG;
+    ctx.fillStyle = t.headerBg;
     ctx.fillRect(0, 0, L.headerW - 1, L.headerH - 1);
-    ctx.fillStyle = '#b0b4b8';
+    ctx.fillStyle = t.headerLine;
     ctx.beginPath();
     ctx.moveTo(L.headerW - 5, L.headerH - 5);
     ctx.lineTo(L.headerW - 5, L.headerH - 14);

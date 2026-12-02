@@ -12,7 +12,7 @@ type WB = {
 };
 
 const wbEval = <T,>(page: Page, fn: (wb: WB) => T): Promise<T> =>
-  page.evaluate(`window.__webcalc ? (${fn.toString()})(window.__webcalc) : undefined`) as Promise<T>;
+  page.evaluate(`window.__zcalc ? (${fn.toString()})(window.__zcalc) : undefined`) as Promise<T>;
 
 /** Coordenadas de pantalla del centro de una celda (con zoom 100% y sin paneles inmovilizados). */
 async function cellPoint(page: Page, row: number, col: number) {
@@ -186,7 +186,7 @@ test('PWA: manifiesto y service worker', async ({ page }) => {
     const href = document.querySelector('link[rel="manifest"]')?.getAttribute('href');
     return href ? (await fetch(href)).json() : null;
   });
-  expect(manifest).toMatchObject({ name: 'WebCalc — Hoja de cálculo', display: 'standalone' });
+  expect(manifest).toMatchObject({ name: 'ZCalc — Hoja de cálculo', display: 'standalone' });
   expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
   expect(manifest.file_handlers[0].accept).toHaveProperty('text/csv');
   await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())), { timeout: 10_000 }).toBe(true);
@@ -205,6 +205,38 @@ test('funciona sin conexión una vez instalada', async ({ page, context }) => {
   await typeCells(page, '=SUM(1,2)\n');
   expect(await wbEval(page, (wb) => wb.getValue(0, 0))).toBe(3);
   await context.setOffline(false);
+});
+
+test('modo oscuro: fondo negro, acento #00FFBC y se recuerda al recargar', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('init')) {
+      localStorage.setItem('zcalc-theme', 'light');
+      sessionStorage.setItem('init', '1');
+    }
+  });
+  await start(page);
+  const toggle = page.getByTestId('theme-toggle');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('cell-editor')).toBeFocused();
+  const pixel = (x: number, y: number) =>
+    page.evaluate(
+      ([px, py]) => {
+        const c = document.querySelector('.grid-canvas') as HTMLCanvasElement;
+        const d = c.getContext('2d')!.getImageData(px * devicePixelRatio, py * devicePixelRatio, 1, 1).data;
+        return [d[0], d[1], d[2]];
+      },
+      [x, y],
+    );
+  expect(await pixel(400, 300)).toEqual([0, 0, 0]);
+  expect(await pixel(48 + 45, 23)).toEqual([0, 255, 188]);
+  const menuBg = await page.locator('.menu-bar').evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(menuBg).toBe('rgb(0, 0, 0)');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.screenshot({ path: test.info().outputPath('oscuro.png') });
 });
 
 test('captura de pantalla con formato, combinación y paneles inmovilizados', async ({ page }) => {

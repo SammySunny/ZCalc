@@ -47,7 +47,7 @@ function pickWithInput(): Promise<OpenedFile | null> {
 export async function openFileDialog(): Promise<OpenedFile | null> {
   if (!hasFileSystemAccess()) return pickWithInput();
   try {
-    const [handle] = await window.showOpenFilePicker!({ types: OPEN_TYPES, id: 'webcalc-open' });
+    const [handle] = await window.showOpenFilePicker!({ types: OPEN_TYPES, id: 'zcalc-open' });
     return await readHandle(handle);
   } catch (e) {
     if (isAbort(e)) return null;
@@ -82,7 +82,7 @@ export async function saveAsDialog(
   try {
     const handle = await window.showSaveFilePicker!({
       suggestedName,
-      id: 'webcalc-save',
+      id: 'zcalc-save',
       excludeAcceptAllOption: true,
       types: order.map((f) => ({ description: SAVE_FORMATS[f].label, accept: { [SAVE_FORMATS[f].mime]: [SAVE_FORMATS[f].ext] } })),
     });

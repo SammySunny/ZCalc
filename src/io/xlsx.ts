@@ -281,7 +281,7 @@ function quoteForExcel(name: string): string {
 
 export async function exportXlsx(wb: Workbook): Promise<ArrayBuffer> {
   const xl = new ExcelJS.Workbook();
-  xl.creator = 'WebCalc';
+  xl.creator = 'ZCalc';
   xl.created = new Date();
   xl.calcProperties.fullCalcOnLoad = true;
   const hf = wb.hf;

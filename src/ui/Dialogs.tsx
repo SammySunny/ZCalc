@@ -478,9 +478,9 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
 
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   return (
-    <Modal title="Acerca de WebCalc" onClose={onClose}>
+    <Modal title="Acerca de ZCalc" onClose={onClose}>
       <p>
-        <b>WebCalc {__APP_VERSION__}</b> — hoja de cálculo instalable que funciona sin conexión y es compatible con archivos .xlsx, .ods y .csv.
+        <b>ZCalc {__APP_VERSION__}</b> — hoja de cálculo instalable que funciona sin conexión y es compatible con archivos .xlsx, .ods y .csv.
       </p>
       <p>
         Software libre bajo la licencia <b>GNU GPL v3</b>. Usa HyperFormula 3.5 (GPLv3) como motor de cálculo, ExcelJS (MIT) y SheetJS Community

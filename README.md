@@ -1,4 +1,4 @@
-# WebCalc
+# ZCalc
 
 Hoja de cálculo **instalable** (PWA) que funciona sin conexión en Windows y Linux, compatible con archivos de
 Excel y LibreOffice Calc.
@@ -18,16 +18,18 @@ Excel y LibreOffice Calc.
 - Archivos: abrir y guardar **.xlsx** (con formato), **.ods** y **.csv**; abrir también .xls y .xlsb.
   Imprimir o exportar a **PDF**. Autoguardado en el dispositivo y lista de documentos recientes.
 - Buscar y reemplazar, Ir a, zoom, estadísticas de la selección en la barra de estado.
+- **Modo oscuro** (interruptor arriba a la derecha o *Ver → Modo oscuro*): fondos negros, bordes y detalles en
+  `#00FFBC`. Es solo visual: los archivos guardados, impresos o exportados a PDF no cambian.
 
 ## Usar
 
-Abrí la dirección publicada (por ejemplo `https://<usuario>.github.io/webcalc/`) en **Chrome** o **Edge**.
+Abrí la dirección publicada (por ejemplo `https://<usuario>.github.io/ZCalc/`) en **Chrome** o **Edge**.
 
 **Instalar como aplicación** (Windows y Linux): botón **Instalar** de la barra de herramientas, menú
-*Archivo → Instalar WebCalc*, o el ícono de instalación en la barra de direcciones. Una vez instalada:
+*Archivo → Instalar ZCalc*, o el ícono de instalación en la barra de direcciones. Una vez instalada:
 
 - abre en su propia ventana y funciona **sin conexión**;
-- en Chrome/Edge se puede usar *Abrir con → WebCalc* sobre archivos .xlsx, .ods y .csv;
+- en Chrome/Edge se puede usar *Abrir con → ZCalc* sobre archivos .xlsx, .ods y .csv;
 - *Guardar* (Ctrl+S) escribe directamente en el archivo abierto.
 
 Firefox puede usar la aplicación como página web, pero no la instala como PWA. En navegadores sin acceso al
@@ -70,9 +72,9 @@ Para usar el Chromium de Playwright en lugar de Google Chrome: `npx playwright i
 
 ## Publicar en GitHub Pages
 
-1. Creá un repositorio en GitHub (por ejemplo `webcalc`) y subí el proyecto:
+1. Creá un repositorio en GitHub (por ejemplo `ZCalc`) y subí el proyecto:
    ```bash
-   git remote add origin git@github.com:<usuario>/webcalc.git
+   git remote add origin git@github.com:<usuario>/ZCalc.git
    git push -u origin main
    ```
 2. En el repositorio: **Settings → Pages → Build and deployment → Source: GitHub Actions**.

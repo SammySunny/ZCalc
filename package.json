@@ -1,5 +1,5 @@
 {
-  "name": "webcalc",
+  "name": "zcalc",
   "private": true,
   "version": "0.1.0",
   "description": "Hoja de cálculo web instalable (PWA), compatible con xlsx, ods y csv",

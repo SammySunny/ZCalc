@@ -25,6 +25,7 @@ import { MenuBar, type TopMenu } from './ui/MenuBar';
 import { SheetTabs } from './ui/SheetTabs';
 import { StatusBar } from './ui/StatusBar';
 import { Toolbar } from './ui/Toolbar';
+import { applyTheme, GRID_THEMES, loadTheme, type ThemeName } from './ui/theme';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -63,6 +64,7 @@ export default function App() {
   const [saveState, setSaveState] = useState('');
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [theme, setTheme] = useState<ThemeName>(loadTheme);
   const gridRef = useRef<GridHandle>(null);
   const wbRef = useRef<Workbook | null>(null);
   const docRef = useRef<DocMeta | null>(null);
@@ -72,7 +74,7 @@ export default function App() {
   wbRef.current = wb;
   docRef.current = doc;
   diskRef.current = diskVersion;
-  (window as unknown as { __webcalc?: Workbook | null }).__webcalc = wb;
+  (window as unknown as { __zcalc?: Workbook | null }).__zcalc = wb;
 
   const version = useSyncExternalStore(wb?.subscribe ?? noopSubscribe, () => wb?.version ?? 0);
 
@@ -232,7 +234,7 @@ export default function App() {
     };
     const onInstalled = () => {
       setInstallEvt(null);
-      notify('WebCalc quedó instalada como aplicación.');
+      notify('ZCalc quedó instalada como aplicación.');
     };
     window.addEventListener('beforeinstallprompt', onPrompt);
     window.addEventListener('appinstalled', onInstalled);
@@ -242,9 +244,15 @@ export default function App() {
     };
   }, [notify]);
 
+  useEffect(() => applyTheme(theme), [theme]);
+  const toggleTheme = useCallback(() => {
+    setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+    window.setTimeout(() => gridRef.current?.focus(), 0);
+  }, []);
+
   const dirty = !!wb && wb.docVersion !== diskVersion;
   useEffect(() => {
-    if (doc) document.title = `${dirty ? '• ' : ''}${doc.title} — WebCalc`;
+    if (doc) document.title = `${dirty ? '• ' : ''}${doc.title} — ZCalc`;
   }, [doc, dirty]);
 
   // ---------- Guardar ----------
@@ -383,7 +391,7 @@ export default function App() {
           break;
         case 'print':
         case 'printAll':
-          act(() => printWorkbook(w, { allSheets: cmd === 'printAll', grid: true, title: docRef.current?.title ?? 'WebCalc' }));
+          act(() => printWorkbook(w, { allSheets: cmd === 'printAll', grid: true, title: docRef.current?.title ?? 'ZCalc' }));
           break;
         case 'undo':
           act(() => w.undo());
@@ -669,7 +677,7 @@ export default function App() {
   if (!wb || !doc) {
     return (
       <div className="loading" role="status">
-        Cargando WebCalc…
+        Cargando ZCalc…
       </div>
     );
   }
@@ -689,7 +697,7 @@ export default function App() {
         sep,
         { label: 'Imprimir / Exportar PDF (hoja activa)…', shortcut: 'Ctrl+P', onSelect: () => run('print') },
         { label: 'Imprimir / Exportar PDF (todas las hojas)…', onSelect: () => run('printAll') },
-        ...(installEvt ? [sep, { label: 'Instalar WebCalc como aplicación', onSelect: () => run('install') }] : []),
+        ...(installEvt ? [sep, { label: 'Instalar ZCalc como aplicación', onSelect: () => run('install') }] : []),
       ],
     },
     {
@@ -727,6 +735,7 @@ export default function App() {
         { label: 'Movilizar paneles', disabled: !wb.meta.freeze.rows && !wb.meta.freeze.cols, onSelect: () => run('unfreeze') },
         sep,
         { label: 'Líneas de cuadrícula', checked: wb.meta.showGrid, onSelect: () => run('toggleGrid') },
+        { label: 'Modo oscuro', checked: theme === 'dark', onSelect: toggleTheme },
         sep,
         { label: 'Acercar', onSelect: () => run('zoomIn') },
         { label: 'Alejar', onSelect: () => run('zoomOut') },
@@ -785,7 +794,7 @@ export default function App() {
       label: 'Ayuda',
       items: [
         { label: 'Atajos de teclado', onSelect: () => run('shortcuts') },
-        { label: 'Acerca de WebCalc', onSelect: () => run('about') },
+        { label: 'Acerca de ZCalc', onSelect: () => run('about') },
       ],
     },
   ];
@@ -857,7 +866,7 @@ export default function App() {
       }}
       onDrop={(e) => void onDrop(e)}
     >
-      <MenuBar menus={menus} title={doc.title} dirty={dirty} />
+      <MenuBar menus={menus} title={doc.title} dirty={dirty} dark={theme === 'dark'} onToggleDark={toggleTheme} />
       <Toolbar wb={wb} run={run} act={act} canInstall={!!installEvt} />
       <FormulaBar wb={wb} onDone={() => gridRef.current?.focus()} onError={(m) => notify(m, 'error')} />
       <Grid
@@ -869,6 +878,7 @@ export default function App() {
         onMenu={setCtxMenu}
         onShortcut={onShortcut}
         onError={(m) => notify(m, 'error')}
+        theme={GRID_THEMES[theme]}
       />
       <SheetTabs
         wb={wb}
@@ -917,7 +927,7 @@ export default function App() {
 
       {needRefresh && (
         <div className="update-banner" role="alert">
-          Hay una versión nueva de WebCalc.
+          Hay una versión nueva de ZCalc.
           <button type="button" className="primary" onClick={() => void flushAutosave().then(() => updateServiceWorker(true))}>
             Actualizar
           </button>

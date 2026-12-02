@@ -125,7 +125,7 @@ export function Toolbar({ wb, run, act, canInstall }: Props) {
         label={
           <span className="color-btn">
             <span className="glyph">A</span>
-            <span className="color-bar" style={{ background: st.color ?? '#000000' }} />
+            <span className="color-bar" style={{ background: st.color ?? 'currentColor' }} />
           </span>
         }
       >
@@ -212,7 +212,7 @@ export function Toolbar({ wb, run, act, canInstall }: Props) {
       {canInstall && (
         <>
           <span className="tb-sep" />
-          {btn('Instalar WebCalc como aplicación', <>{Icons.install}<span className="tb-text">Instalar</span></>, () => run('install'))}
+          {btn('Instalar ZCalc como aplicación', <>{Icons.install}<span className="tb-text">Instalar</span></>, () => run('install'))}
         </>
       )}
     </div>

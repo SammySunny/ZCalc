@@ -20,8 +20,8 @@ export default defineConfig({
       includeAssets: ['favicon.svg', 'apple-touch-icon-180x180.png'],
       manifest: {
         id: base,
-        name: 'WebCalc — Hoja de cálculo',
-        short_name: 'WebCalc',
+        name: 'ZCalc — Hoja de cálculo',
+        short_name: 'ZCalc',
         description: 'Hoja de cálculo instalable compatible con Excel y LibreOffice Calc (xlsx, ods, csv).',
         lang: 'es',
         start_url: base,

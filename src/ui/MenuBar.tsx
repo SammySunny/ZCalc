@@ -6,7 +6,15 @@ export interface TopMenu {
   items: MenuItem[];
 }
 
-export function MenuBar({ menus, title, dirty }: { menus: TopMenu[]; title: string; dirty: boolean }) {
+interface Props {
+  menus: TopMenu[];
+  title: string;
+  dirty: boolean;
+  dark: boolean;
+  onToggleDark: () => void;
+}
+
+export function MenuBar({ menus, title, dirty, dark, onToggleDark }: Props) {
   const [open, setOpen] = useState<number | null>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const barRef = useRef<HTMLDivElement>(null);
@@ -49,6 +57,21 @@ export function MenuBar({ menus, title, dirty }: { menus: TopMenu[]; title: stri
         {title}
         {dirty && <span className="dirty-dot" title="Hay cambios sin guardar en el archivo"> •</span>}
       </span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={dark}
+        className="theme-toggle"
+        title={dark ? 'Desactivar modo oscuro' : 'Activar modo oscuro'}
+        data-testid="theme-toggle"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={onToggleDark}
+      >
+        <span className="track" aria-hidden="true">
+          <span className="knob" />
+        </span>
+        Modo oscuro
+      </button>
       {open !== null && <MenuList items={menus[open].items} x={pos.x} y={pos.y} onClose={close} />}
     </div>
   );

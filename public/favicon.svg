@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#1e6b45"/>
-  <rect x="96" y="112" width="320" height="288" rx="24" fill="#ffffff"/>
-  <path d="M96 208h320M96 304h320M202 112v288M310 112v288" stroke="#1e6b45" stroke-width="16"/>
-  <rect x="96" y="112" width="320" height="96" rx="24" fill="#2f8f5f"/>
-  <rect x="96" y="160" width="320" height="48" fill="#2f8f5f"/>
-  <text x="256" y="182" font-family="Arial, Helvetica, sans-serif" font-size="64" font-weight="700" fill="#ffffff" text-anchor="middle">fx</text>
+  <rect width="512" height="512" rx="96" fill="#0a0f0d"/>
+  <g stroke="#00FFBC" stroke-opacity="0.28" stroke-width="10">
+    <path d="M96 192h320M96 288h320M192 96v320M320 96v320"/>
+  </g>
+  <rect x="96" y="96" width="320" height="320" rx="28" fill="none" stroke="#00FFBC" stroke-width="16"/>
+  <path d="M168 168h176v28L204 316h140v28H168v-28l140-120H168z" fill="#00FFBC"/>
 </svg>

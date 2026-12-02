@@ -22,7 +22,7 @@ interface Schema extends DBSchema {
 let dbPromise: Promise<IDBPDatabase<Schema>> | null = null;
 
 function db() {
-  dbPromise ??= openDB<Schema>('webcalc', 1, {
+  dbPromise ??= openDB<Schema>('zcalc', 1, {
     upgrade(d) {
       const docs = d.createObjectStore('docs', { keyPath: 'id' });
       docs.createIndex('updatedAt', 'updatedAt');

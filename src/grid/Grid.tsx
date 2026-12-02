@@ -7,6 +7,7 @@ import type { MoveDir, Workbook } from '../engine/workbook';
 import { applyAutocomplete, autocompleteState, functionAtCaret, FunctionHint, FunctionList, toggleAbsolute } from '../ui/editing';
 import { Layout } from './layout';
 import { fontFor, Renderer, type Overlay } from './renderer';
+import { textColor, type GridTheme } from '../ui/theme';
 
 export interface GridHandle {
   focus(): void;
@@ -28,6 +29,7 @@ interface Props {
   /** Atajos globales (Ctrl+S, Ctrl+B…). Devuelve true si se manejaron. */
   onShortcut: (e: KeyboardEvent | React.KeyboardEvent) => boolean;
   onError: (msg: string) => void;
+  theme: GridTheme;
   ref?: Ref<GridHandle>;
 }
 
@@ -41,7 +43,7 @@ type Drag =
 
 const RESIZE_SLOP = 4;
 
-export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, ref }: Props) {
+export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, theme, ref }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -112,7 +114,7 @@ export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, r
     }
     const ctx = canvas.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    rendererRef.current!.draw(ctx, layout, overlay());
+    rendererRef.current!.draw(ctx, layout, overlay(), theme);
   });
 
   // ---------- Tamaño del contenedor ----------
@@ -845,8 +847,8 @@ export function Grid({ wb, version, zoom, onZoom, onMenu, onShortcut, onError, r
           width: Math.max(10, edW + (er.x < layout.headerW ? er.x - layout.headerW : 0)),
           height: edH,
           font: fontFor(editStyle, zoom),
-          color: editStyle.color ?? '#000',
-          background: editStyle.fill ?? '#fff',
+          color: textColor(theme, editStyle.color, editStyle.fill),
+          background: editStyle.fill ?? theme.bg,
           textAlign: editStyle.hAlign ?? 'left',
           whiteSpace: editStyle.wrap ? 'pre-wrap' : 'pre',
         }}
