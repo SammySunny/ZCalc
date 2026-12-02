@@ -52,7 +52,7 @@ export function installGuide({browser,platform}:InstallEnvironment):InstallGuide
     note:'La app funciona en una pestaña de Firefox sin instalar nada. En las versiones sin instalación nativa, una página no puede crear una app de escritorio por sí sola. La extensión es de terceros y su instalación es opcional.',
     links:[
       {label:'PWAsForFirefox en Mozilla Add-ons',href:'https://addons.mozilla.org/firefox/addon/pwas-for-firefox/'},
-      {label:'Requisitos e instalación de PWAsForFirefox',href:'https://pwasforfirefox.filips.si/installation/'},
+      {label:'Requisitos e instalación de PWAsForFirefox',href:'https://pwasforfirefox.filips.si/installation/requirements/'},
     ],
   };
   if(browser==='safari' && platform==='mac') return {
